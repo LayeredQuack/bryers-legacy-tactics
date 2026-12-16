@@ -1,0 +1,2387 @@
+{
+  "game": {
+    "title": "Bryer's Legacy: Duck Duck Boom",
+    "startingLevel": 1,
+    "maxUnitLevel": 15,
+    "startingPlayerCount": 10,
+    "maxCampaignLevel": 0,
+    "experiencePerEnemyLevel": 12,
+    "experiencePerKingLevel": 28,
+    "enemyHpScalePerLevel": 0.14,
+    "enemyDamageScaleEveryLevels": 2,
+    "townWeaponChance": 0.75,
+    "enemyWeaponDropChance": 0.35,
+    "betweenLevelHeal": 0.5,
+    "configVersion": 22,
+    "itemSystem": "unique-item-stats-weapon-triangle-and-duck-steel",
+    "tileThemeSystem": "cycle-by-campaign-level",
+    "weaponTriangle": {
+      "enabled": true,
+      "damageBonus": 2,
+      "description": "Sword beats Axe, Axe beats Lance, Lance beats Sword. Advantage grants +2 damage; disadvantage applies -2 damage.",
+      "relationships": {
+        "sword": {
+          "beats": "axe",
+          "icon": "⚔️",
+          "label": "Sword"
+        },
+        "axe": {
+          "beats": "lance",
+          "icon": "🪓",
+          "label": "Axe"
+        },
+        "lance": {
+          "beats": "sword",
+          "icon": "🔱",
+          "label": "Lance"
+        }
+      }
+    },
+    "inventorySystem": "five-slot-bags-dual-equipment-and-tiered-special-items",
+    "enemyLootBehavior": "equip-better-compatible-weapons",
+    "weaponTiers": [
+      "training",
+      "iron",
+      "steel",
+      "duck-steel"
+    ],
+    "healerSystem": "party-and-enemy-support",
+    "difficultySystem": "scales-by-eight-block-round",
+    "enemyDifficulty": {
+      "levelsPerTier": 8,
+      "baseEnemyCount": 4,
+      "extraEnemiesPerTier": 1,
+      "maxEnemyCount": 8,
+      "hpScalePerTier": 0.18,
+      "damageBonusPerTier": 1,
+      "kingDamageBonus": 0
+    },
+    "enemyHealers": {
+      "minPerLevel": 0,
+      "maxPerLevel": 2
+    },
+    "enemyWeaponProgression": {
+      "afterLevel3": {
+        "ironChance": 0.25
+      },
+      "afterLevel5": {
+        "steelChance": 0.25,
+        "ironChance": 0.5
+      },
+      "afterLevel7": {
+        "duckSteelChance": 0.25,
+        "steelChance": 0.5,
+        "ironChance": 0.25
+      }
+    },
+    "settlementLootSystem": "tiered-weapons-and-relic-equipment",
+    "settlementLootProgression": {
+      "guaranteedItem": true,
+      "startTurnHealFraction": 0.15,
+      "equipmentChance": 0.25,
+      "description": "Settlements provide a weapon from the currently unlocked tier or an unlocked relic-equipment item. Enemies carry the current weapon tier, allowing upgrades to be recovered after victory."
+    },
+    "mapGeneration": {
+      "enabled": true,
+      "width": 15,
+      "height": 11,
+      "forestChance": 0.12,
+      "mountainChance": 0.04,
+      "waterChance": 0.04,
+      "riverChance": 0.26,
+      "valleyChance": 0.42,
+      "foothillSettlementChance": 0.55,
+      "townCount": 2,
+      "castleDefense": 2,
+      "description": "Generates connected ridges and occasional bridged rivers. The map layout, settlements, and rolled loot are saved with the campaign."
+    },
+    "meleeClassOverhaul": {
+      "description": "Warriors use swords and axes; Heavy Infantry use lances and axes; Knights use lances and swords. Heavy Infantry have 50% more HP and 1 less move than Warriors.",
+      "heavyInfantryHpMultiplier": 1.5,
+      "heavyInfantryMovePenalty": 1
+    },
+    "blockSystem": {
+      "blockCount": 8,
+      "blocks": [
+        {
+          "id": "structure",
+          "name": "Structure",
+          "theme": "field",
+          "objective": "Defeat the Instructor King.",
+          "settlements": 5
+        },
+        {
+          "id": "navigation",
+          "name": "Navigation",
+          "theme": "ice",
+          "objective": "Defeat the Instructor King through difficult terrain. Use the bridge if a river divides the map; unbridged water requires a water-crossing relic.",
+          "forestChance": 0.24,
+          "mountainChance": 0.12,
+          "waterChance": 0.16,
+          "riverChance": 0.48
+        },
+        {
+          "id": "sorcery",
+          "name": "Sorcery",
+          "theme": "swamp",
+          "objective": "Defeat the Instructor King. Special Sorcery rewards are reserved for a later update."
+        },
+        {
+          "id": "tactics",
+          "name": "Tactics",
+          "theme": "desert",
+          "objective": "Defeat the Instructor King leading a balanced ten-unit enemy force.",
+          "balancedEnemyForce": true
+        },
+        {
+          "id": "strategy",
+          "name": "Strategy",
+          "theme": "field",
+          "objective": "Survive and defeat three enemy waves. Reinforcements arrive from enemy fortresses every three turns.",
+          "waves": 3,
+          "waveInterval": 3
+        },
+        {
+          "id": "shield",
+          "name": "Way of the Shield",
+          "theme": "ice",
+          "objective": "Defeat all enemies while Bryers, the VIP, survives.",
+          "vip": true,
+          "allEnemiesRequired": true
+        },
+        {
+          "id": "blade",
+          "name": "Way of the Blade",
+          "theme": "desert",
+          "objective": "Capture the enemy stronghold, defeat the extra-strong King, and rout all enemies.",
+          "stronghold": true,
+          "allEnemiesRequired": true,
+          "strongKing": true
+        },
+        {
+          "id": "gauntlet",
+          "name": "The Gauntlet",
+          "theme": "swamp",
+          "objective": "A harder random trial. Defeat all three Kings to clear the block.",
+          "gauntlet": true,
+          "kings": 3
+        }
+      ],
+      "description": "Blocks repeat indefinitely. Every Block increases difficulty; Block 9 is a harder Structure block, then the sequence repeats."
+    },
+    "enemyLevelProgression": {
+      "blocksPerRound": 8,
+      "baseEnemyLevel": "round-number",
+      "kingLevelBonus": {
+        "blocks1To4": 1,
+        "blocks5To8": 2
+      },
+      "description": "Round 1 covers Blocks 1–8: regular enemies are Level 1; Kings are Level 2 in Blocks 1–4 and Level 3 in Blocks 5–8. Each subsequent eight-block round raises regular enemies to that round number."
+    },
+    "bagCapacity": 5,
+    "weaponTierProgression": {
+      "tiers": [
+        "stone",
+        "bronze",
+        "iron",
+        "steel",
+        "titanium",
+        "mythril",
+        "adamantine",
+        "orichalcum",
+        "starforged",
+        "aetherium",
+        "dragonsteel"
+      ],
+      "schedule": [
+        {
+          "tier": "stone",
+          "starting": true
+        },
+        {
+          "tier": "bronze",
+          "round": 1,
+          "blocks": "1-4"
+        },
+        {
+          "tier": "iron",
+          "round": 1,
+          "blocks": "4-8"
+        },
+        {
+          "tier": "steel",
+          "round": 2,
+          "blocks": "1-4"
+        },
+        {
+          "tier": "titanium",
+          "round": 2,
+          "blocks": "4-8"
+        },
+        {
+          "tier": "mythril",
+          "round": 3,
+          "blocks": "1-4"
+        },
+        {
+          "tier": "adamantine",
+          "round": 3,
+          "blocks": "4-8"
+        },
+        {
+          "tier": "orichalcum",
+          "round": 4,
+          "blocks": "1-4"
+        },
+        {
+          "tier": "starforged",
+          "round": 4,
+          "blocks": "4-8"
+        },
+        {
+          "tier": "aetherium",
+          "round": 5,
+          "blocks": "1-4"
+        },
+        {
+          "tier": "dragonsteel",
+          "round": 5,
+          "blocks": "4-8"
+        }
+      ],
+      "damageBonusPerTier": 1,
+      "description": "Stone weapons are starting equipment. Each successive tier adds +1 minimum and +1 maximum damage (or +1 healing for staffs), matching the configured one-point enemy damage growth per level. Settlement tier availability follows the listed round/block bands through Round 5, Block 8."
+    },
+    "terrainTraversalSystem": {
+      "mountains": "Only units with equipped climbing boots/relics may enter mountain tiles. Units standing on mountains can be attacked only by ranged attackers.",
+      "water": "Only units with an equipped water-crossing relic may enter water tiles. This rule overrides any block-specific water-passable setting."
+    },
+    "economy": {
+      "startingGold": 1000,
+      "sellFraction": 0.5,
+      "tavernRecruitCost": 500,
+      "maxPartySize": 16,
+      "description": "Gold is shared by the entire party. Shops sell current-tier weapons and potions; bag items sell for 50% of sale value. Taverns recruit one random unit per block for 500 gold, up to 16 controlled units."
+    }
+  },
+  "units": {
+    "warrior": {
+      "label": "Warrior",
+      "icon": "💂‍♂️",
+      "minDamage": 3,
+      "maxDamage": 5,
+      "hp": 20,
+      "moveDistance": 5,
+      "attackMinRange": 1,
+      "attackMaxRange": 1,
+      "speed": 10
+    },
+    "archer": {
+      "label": "Archer",
+      "icon": "🏹",
+      "minDamage": 1,
+      "maxDamage": 4,
+      "hp": 15,
+      "moveDistance": 6,
+      "attackMinRange": 2,
+      "attackMaxRange": 3,
+      "speed": 15
+    },
+    "knight": {
+      "label": "Knight",
+      "icon": "🐎",
+      "minDamage": 2,
+      "maxDamage": 5,
+      "hp": 18,
+      "moveDistance": 9,
+      "attackMinRange": 1,
+      "attackMaxRange": 1,
+      "speed": 20
+    },
+    "healer": {
+      "label": "Healer",
+      "icon": "🩺",
+      "minDamage": 0,
+      "maxDamage": 0,
+      "hp": 16,
+      "moveDistance": 5,
+      "attackMinRange": 1,
+      "attackMaxRange": 1,
+      "speed": 12,
+      "healAmount": 8,
+      "healMinRange": 1,
+      "healMaxRange": 2,
+      "description": "Support specialist. Restores HP to a wounded ally instead of attacking."
+    },
+    "heavyInfantry": {
+      "label": "Heavy Infantry",
+      "icon": "🛡️",
+      "minDamage": 3,
+      "maxDamage": 5,
+      "hp": 30,
+      "moveDistance": 4,
+      "attackMinRange": 1,
+      "attackMaxRange": 1,
+      "speed": 10,
+      "description": "Armored foot soldier. 50% more health than a Warrior; slow, disciplined melee unit."
+    }
+  },
+  "roster": {
+    "preferredPlayerNames": [
+      "Vincent",
+      "Sanderson",
+      "Wagner",
+      "Skaggs",
+      "Ace",
+      "Cullen",
+      "Schulte",
+      "Higgins",
+      "Lowery",
+      "Nava"
+    ],
+    "startingTypes": [
+      "healer",
+      "warrior",
+      "archer",
+      "warrior",
+      "knight",
+      "archer",
+      "warrior",
+      "knight",
+      "archer",
+      "heavyInfantry"
+    ],
+    "enemyNames": [
+      "Hansen",
+      "Butler",
+      "Stark",
+      "Baird",
+      "Hydrick",
+      "Baird Jr.",
+      "Bulter Jr.",
+      "Morris"
+    ],
+    "instructors": [
+      {
+        "name": "Hansen"
+      },
+      {
+        "name": "Butler"
+      },
+      {
+        "name": "Stark"
+      },
+      {
+        "name": "Baird"
+      },
+      {
+        "name": "Hydrick"
+      },
+      {
+        "name": "Baird Jr."
+      },
+      {
+        "name": "Bulter Jr."
+      },
+      {
+        "name": "Morris"
+      }
+    ],
+    "randomizeStartingClasses": true,
+    "classAssignment": "shuffleStartingTypes",
+    "defeatMessages": [
+      "You found the opening and kept the company together. Carry that discipline forward.",
+      "Patience won this field. Do not trade a sound position for a reckless charge.",
+      "You met speed with control. That is the mark of a capable commander.",
+      "You turned pressure into momentum. Remember how the formation held.",
+      "Your resolve held when the line tightened. The next level will demand the same.",
+      "You read the field before it read you. Keep that awareness in every engagement.",
+      "A commander earns trust one decision at a time. Your company followed you today.",
+      "The gauntlet yields to a team that learns. Take the lesson and press onward.",
+      "A disciplined formation turns a difficult field into a manageable one.",
+      "You kept your objective in sight. That is how a company earns the next march.",
+      "The best attack began with the position you secured before the first strike.",
+      "You adapted when the plan changed. Keep that calm when the pressure rises.",
+      "Every unit mattered today. A commander notices the whole field.",
+      "You chose your ground well and made the enemy answer to you.",
+      "Momentum belongs to the force that protects its options.",
+      "You turned patience into an advantage. Carry that lesson into the next block.",
+      "A clear purpose held your company together when the fighting tightened.",
+      "You found the balance between bold action and a guarded line."
+    ],
+    "defeatMessageSystem": "random-block-victory-king-messages"
+  },
+  "map": {
+    "terrain": [
+      "GGGGGGGGGGGGGGG",
+      "GGGFFGGGGGFFGGG",
+      "GGGGGGMGGGGGGGG",
+      "GGFGGGGGGFFGGGG",
+      "GGGGWWGGGGGGGGG",
+      "GFFGWWGGGFFGGGG",
+      "GGGGGGGGGGGGGGG",
+      "GGGFFGGGGMGGGGG",
+      "GGGGGGGGGFFGGGG",
+      "GGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGG"
+    ],
+    "sites": [
+      {
+        "id": "azure-keep",
+        "kind": "castle",
+        "name": "Azure Keep",
+        "x": 3,
+        "y": 1
+      },
+      {
+        "id": "greenfield",
+        "kind": "town",
+        "name": "Greenfield",
+        "x": 5,
+        "y": 7
+      },
+      {
+        "id": "riverwatch",
+        "kind": "town",
+        "name": "Riverwatch",
+        "x": 7,
+        "y": 3
+      }
+    ],
+    "themeSequence": [
+      "field",
+      "ice",
+      "desert",
+      "swamp"
+    ],
+    "themes": {
+      "field": {
+        "label": "Field",
+        "description": "Green meadows, forests, peaks, and rivers.",
+        "colors": {
+          "grassA": "#7fb35d",
+          "grassB": "#73a957",
+          "forest": "#4f8245",
+          "mountain": "#9ca7aa",
+          "water": "#4d9bc6",
+          "grid": "rgba(28,70,37,.28)",
+          "accent": "#dbeea4"
+        }
+      },
+      "ice": {
+        "label": "Ice",
+        "description": "Snowfields, frosted woods, ice ridges, and frozen water.",
+        "colors": {
+          "grassA": "#dceff5",
+          "grassB": "#c7e3ec",
+          "forest": "#7ca4a1",
+          "mountain": "#afc4d2",
+          "water": "#8fc9de",
+          "grid": "rgba(48,94,118,.30)",
+          "accent": "#ffffff"
+        }
+      },
+      "desert": {
+        "label": "Desert",
+        "description": "Sun-baked sand, scrubland, sandstone cliffs, and scarce water.",
+        "colors": {
+          "grassA": "#e7c675",
+          "grassB": "#d9b563",
+          "forest": "#a8873a",
+          "mountain": "#a76f43",
+          "water": "#4999b5",
+          "grid": "rgba(112,70,25,.28)",
+          "accent": "#ffe9a6"
+        }
+      },
+      "swamp": {
+        "label": "Swamp",
+        "description": "Murk, reeds, mossy thickets, and dark water.",
+        "colors": {
+          "grassA": "#718c55",
+          "grassB": "#607b4c",
+          "forest": "#466b50",
+          "mountain": "#697069",
+          "water": "#385e66",
+          "grid": "rgba(23,57,43,.32)",
+          "accent": "#b9cf85"
+        }
+      }
+    },
+    "ruin": {
+      "kind": "ruin",
+      "name": "Ruins",
+      "icon": "🏚️",
+      "description": "A destroyed settlement. Ruins have no visit or gameplay benefits."
+    },
+    "castleDefense": 2,
+    "settlementLayout": "random-per-level"
+  },
+  "specialItems": [
+    {
+      "id": "stone-staff",
+      "name": "Stone Healing Staff",
+      "itemType": "weapon",
+      "tier": "stone",
+      "tierRank": 0,
+      "weaponType": "staff",
+      "icon": "🪄",
+      "isStartingWeapon": true,
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "healBonus": 0
+      },
+      "description": "Starting healing staff.",
+      "saleValue": 50,
+      "saleValues": {
+        "buy": 50,
+        "sell": 25
+      }
+    },
+    {
+      "id": "stone-sword",
+      "name": "Stone Sword",
+      "itemType": "weapon",
+      "tier": "stone",
+      "tierRank": 0,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "isStartingWeapon": true,
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 0,
+        "damageMaxBonus": 0
+      },
+      "description": "Starting sword.",
+      "saleValue": 50,
+      "saleValues": {
+        "buy": 50,
+        "sell": 25
+      }
+    },
+    {
+      "id": "stone-axe",
+      "name": "Stone Axe",
+      "itemType": "weapon",
+      "tier": "stone",
+      "tierRank": 0,
+      "weaponType": "axe",
+      "icon": "🪓",
+      "isStartingWeapon": true,
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 0,
+        "damageMaxBonus": 0
+      },
+      "description": "Starting axe.",
+      "saleValue": 50,
+      "saleValues": {
+        "buy": 50,
+        "sell": 25
+      }
+    },
+    {
+      "id": "stone-bow",
+      "name": "Stone Bow",
+      "itemType": "weapon",
+      "tier": "stone",
+      "tierRank": 0,
+      "weaponType": "bow",
+      "icon": "🏹",
+      "isStartingWeapon": true,
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "damageMinBonus": 0,
+        "damageMaxBonus": 0
+      },
+      "description": "Starting bow.",
+      "saleValue": 50,
+      "saleValues": {
+        "buy": 50,
+        "sell": 25
+      }
+    },
+    {
+      "id": "stone-lance",
+      "name": "Stone Lance",
+      "itemType": "weapon",
+      "tier": "stone",
+      "tierRank": 0,
+      "weaponType": "lance",
+      "icon": "🔱",
+      "isStartingWeapon": true,
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 0,
+        "damageMaxBonus": 0
+      },
+      "description": "Starting lance.",
+      "saleValue": 50,
+      "saleValues": {
+        "buy": 50,
+        "sell": 25
+      }
+    },
+    {
+      "id": "bronze-staff",
+      "name": "Bronze Healing Staff",
+      "itemType": "weapon",
+      "tier": "bronze",
+      "tierRank": 1,
+      "weaponType": "staff",
+      "icon": "🪄",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "healBonus": 1
+      },
+      "description": "Bronze tier healing staff. Restores +1 additional HP when healing.",
+      "saleValue": 100,
+      "saleValues": {
+        "buy": 100,
+        "sell": 50
+      }
+    },
+    {
+      "id": "bronze-sword",
+      "name": "Bronze Sword",
+      "itemType": "weapon",
+      "tier": "bronze",
+      "tierRank": 1,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 1,
+        "damageMaxBonus": 1
+      },
+      "description": "Bronze tier sword. Adds +1 to minimum and maximum damage.",
+      "saleValue": 100,
+      "saleValues": {
+        "buy": 100,
+        "sell": 50
+      }
+    },
+    {
+      "id": "bronze-axe",
+      "name": "Bronze Axe",
+      "itemType": "weapon",
+      "tier": "bronze",
+      "tierRank": 1,
+      "weaponType": "axe",
+      "icon": "🪓",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 1,
+        "damageMaxBonus": 1
+      },
+      "description": "Bronze tier axe. Adds +1 to minimum and maximum damage.",
+      "saleValue": 100,
+      "saleValues": {
+        "buy": 100,
+        "sell": 50
+      }
+    },
+    {
+      "id": "bronze-bow",
+      "name": "Bronze Bow",
+      "itemType": "weapon",
+      "tier": "bronze",
+      "tierRank": 1,
+      "weaponType": "bow",
+      "icon": "🏹",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "damageMinBonus": 1,
+        "damageMaxBonus": 1
+      },
+      "description": "Bronze tier bow. Adds +1 to minimum and maximum damage.",
+      "saleValue": 100,
+      "saleValues": {
+        "buy": 100,
+        "sell": 50
+      }
+    },
+    {
+      "id": "bronze-lance",
+      "name": "Bronze Lance",
+      "itemType": "weapon",
+      "tier": "bronze",
+      "tierRank": 1,
+      "weaponType": "lance",
+      "icon": "🔱",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 1,
+        "damageMaxBonus": 1
+      },
+      "description": "Bronze tier lance. Adds +1 to minimum and maximum damage.",
+      "saleValue": 100,
+      "saleValues": {
+        "buy": 100,
+        "sell": 50
+      }
+    },
+    {
+      "id": "iron-staff",
+      "name": "Iron Healing Staff",
+      "itemType": "weapon",
+      "tier": "iron",
+      "tierRank": 2,
+      "weaponType": "staff",
+      "icon": "🪄",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "healBonus": 2
+      },
+      "description": "Iron tier healing staff. Restores +2 additional HP when healing.",
+      "saleValue": 150,
+      "saleValues": {
+        "buy": 150,
+        "sell": 75
+      }
+    },
+    {
+      "id": "iron-sword",
+      "name": "Iron Sword",
+      "itemType": "weapon",
+      "tier": "iron",
+      "tierRank": 2,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 2,
+        "damageMaxBonus": 2
+      },
+      "description": "Iron tier sword. Adds +2 to minimum and maximum damage.",
+      "saleValue": 150,
+      "saleValues": {
+        "buy": 150,
+        "sell": 75
+      }
+    },
+    {
+      "id": "iron-axe",
+      "name": "Iron Axe",
+      "itemType": "weapon",
+      "tier": "iron",
+      "tierRank": 2,
+      "weaponType": "axe",
+      "icon": "🪓",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 2,
+        "damageMaxBonus": 2
+      },
+      "description": "Iron tier axe. Adds +2 to minimum and maximum damage.",
+      "saleValue": 150,
+      "saleValues": {
+        "buy": 150,
+        "sell": 75
+      }
+    },
+    {
+      "id": "iron-bow",
+      "name": "Iron Bow",
+      "itemType": "weapon",
+      "tier": "iron",
+      "tierRank": 2,
+      "weaponType": "bow",
+      "icon": "🏹",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "damageMinBonus": 2,
+        "damageMaxBonus": 2
+      },
+      "description": "Iron tier bow. Adds +2 to minimum and maximum damage.",
+      "saleValue": 150,
+      "saleValues": {
+        "buy": 150,
+        "sell": 75
+      }
+    },
+    {
+      "id": "iron-lance",
+      "name": "Iron Lance",
+      "itemType": "weapon",
+      "tier": "iron",
+      "tierRank": 2,
+      "weaponType": "lance",
+      "icon": "🔱",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 2,
+        "damageMaxBonus": 2
+      },
+      "description": "Iron tier lance. Adds +2 to minimum and maximum damage.",
+      "saleValue": 150,
+      "saleValues": {
+        "buy": 150,
+        "sell": 75
+      }
+    },
+    {
+      "id": "steel-staff",
+      "name": "Steel Healing Staff",
+      "itemType": "weapon",
+      "tier": "steel",
+      "tierRank": 3,
+      "weaponType": "staff",
+      "icon": "🪄",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "healBonus": 3
+      },
+      "description": "Steel tier healing staff. Restores +3 additional HP when healing.",
+      "saleValue": 200,
+      "saleValues": {
+        "buy": 200,
+        "sell": 100
+      }
+    },
+    {
+      "id": "steel-sword",
+      "name": "Steel Sword",
+      "itemType": "weapon",
+      "tier": "steel",
+      "tierRank": 3,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 3,
+        "damageMaxBonus": 3
+      },
+      "description": "Steel tier sword. Adds +3 to minimum and maximum damage.",
+      "saleValue": 200,
+      "saleValues": {
+        "buy": 200,
+        "sell": 100
+      }
+    },
+    {
+      "id": "steel-axe",
+      "name": "Steel Axe",
+      "itemType": "weapon",
+      "tier": "steel",
+      "tierRank": 3,
+      "weaponType": "axe",
+      "icon": "🪓",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 3,
+        "damageMaxBonus": 3
+      },
+      "description": "Steel tier axe. Adds +3 to minimum and maximum damage.",
+      "saleValue": 200,
+      "saleValues": {
+        "buy": 200,
+        "sell": 100
+      }
+    },
+    {
+      "id": "steel-bow",
+      "name": "Steel Bow",
+      "itemType": "weapon",
+      "tier": "steel",
+      "tierRank": 3,
+      "weaponType": "bow",
+      "icon": "🏹",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "damageMinBonus": 3,
+        "damageMaxBonus": 3
+      },
+      "description": "Steel tier bow. Adds +3 to minimum and maximum damage.",
+      "saleValue": 200,
+      "saleValues": {
+        "buy": 200,
+        "sell": 100
+      }
+    },
+    {
+      "id": "steel-lance",
+      "name": "Steel Lance",
+      "itemType": "weapon",
+      "tier": "steel",
+      "tierRank": 3,
+      "weaponType": "lance",
+      "icon": "🔱",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 3,
+        "damageMaxBonus": 3
+      },
+      "description": "Steel tier lance. Adds +3 to minimum and maximum damage.",
+      "saleValue": 200,
+      "saleValues": {
+        "buy": 200,
+        "sell": 100
+      }
+    },
+    {
+      "id": "titanium-staff",
+      "name": "Titanium Healing Staff",
+      "itemType": "weapon",
+      "tier": "titanium",
+      "tierRank": 4,
+      "weaponType": "staff",
+      "icon": "🪄",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "healBonus": 4
+      },
+      "description": "Titanium tier healing staff. Restores +4 additional HP when healing.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "titanium-sword",
+      "name": "Titanium Sword",
+      "itemType": "weapon",
+      "tier": "titanium",
+      "tierRank": 4,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 4,
+        "damageMaxBonus": 4
+      },
+      "description": "Titanium tier sword. Adds +4 to minimum and maximum damage.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "titanium-axe",
+      "name": "Titanium Axe",
+      "itemType": "weapon",
+      "tier": "titanium",
+      "tierRank": 4,
+      "weaponType": "axe",
+      "icon": "🪓",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 4,
+        "damageMaxBonus": 4
+      },
+      "description": "Titanium tier axe. Adds +4 to minimum and maximum damage.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "titanium-bow",
+      "name": "Titanium Bow",
+      "itemType": "weapon",
+      "tier": "titanium",
+      "tierRank": 4,
+      "weaponType": "bow",
+      "icon": "🏹",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "damageMinBonus": 4,
+        "damageMaxBonus": 4
+      },
+      "description": "Titanium tier bow. Adds +4 to minimum and maximum damage.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "titanium-lance",
+      "name": "Titanium Lance",
+      "itemType": "weapon",
+      "tier": "titanium",
+      "tierRank": 4,
+      "weaponType": "lance",
+      "icon": "🔱",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 4,
+        "damageMaxBonus": 4
+      },
+      "description": "Titanium tier lance. Adds +4 to minimum and maximum damage.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "mythril-staff",
+      "name": "Mythril Healing Staff",
+      "itemType": "weapon",
+      "tier": "mythril",
+      "tierRank": 5,
+      "weaponType": "staff",
+      "icon": "🪄",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "healBonus": 5
+      },
+      "description": "Mythril tier healing staff. Restores +5 additional HP when healing.",
+      "saleValue": 300,
+      "saleValues": {
+        "buy": 300,
+        "sell": 150
+      }
+    },
+    {
+      "id": "mythril-sword",
+      "name": "Mythril Sword",
+      "itemType": "weapon",
+      "tier": "mythril",
+      "tierRank": 5,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 5,
+        "damageMaxBonus": 5
+      },
+      "description": "Mythril tier sword. Adds +5 to minimum and maximum damage.",
+      "saleValue": 300,
+      "saleValues": {
+        "buy": 300,
+        "sell": 150
+      }
+    },
+    {
+      "id": "mythril-axe",
+      "name": "Mythril Axe",
+      "itemType": "weapon",
+      "tier": "mythril",
+      "tierRank": 5,
+      "weaponType": "axe",
+      "icon": "🪓",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 5,
+        "damageMaxBonus": 5
+      },
+      "description": "Mythril tier axe. Adds +5 to minimum and maximum damage.",
+      "saleValue": 300,
+      "saleValues": {
+        "buy": 300,
+        "sell": 150
+      }
+    },
+    {
+      "id": "mythril-bow",
+      "name": "Mythril Bow",
+      "itemType": "weapon",
+      "tier": "mythril",
+      "tierRank": 5,
+      "weaponType": "bow",
+      "icon": "🏹",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "damageMinBonus": 5,
+        "damageMaxBonus": 5
+      },
+      "description": "Mythril tier bow. Adds +5 to minimum and maximum damage.",
+      "saleValue": 300,
+      "saleValues": {
+        "buy": 300,
+        "sell": 150
+      }
+    },
+    {
+      "id": "mythril-lance",
+      "name": "Mythril Lance",
+      "itemType": "weapon",
+      "tier": "mythril",
+      "tierRank": 5,
+      "weaponType": "lance",
+      "icon": "🔱",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 5,
+        "damageMaxBonus": 5
+      },
+      "description": "Mythril tier lance. Adds +5 to minimum and maximum damage.",
+      "saleValue": 300,
+      "saleValues": {
+        "buy": 300,
+        "sell": 150
+      }
+    },
+    {
+      "id": "adamantine-staff",
+      "name": "Adamantine Healing Staff",
+      "itemType": "weapon",
+      "tier": "adamantine",
+      "tierRank": 6,
+      "weaponType": "staff",
+      "icon": "🪄",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "healBonus": 6
+      },
+      "description": "Adamantine tier healing staff. Restores +6 additional HP when healing.",
+      "saleValue": 350,
+      "saleValues": {
+        "buy": 350,
+        "sell": 175
+      }
+    },
+    {
+      "id": "adamantine-sword",
+      "name": "Adamantine Sword",
+      "itemType": "weapon",
+      "tier": "adamantine",
+      "tierRank": 6,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 6,
+        "damageMaxBonus": 6
+      },
+      "description": "Adamantine tier sword. Adds +6 to minimum and maximum damage.",
+      "saleValue": 350,
+      "saleValues": {
+        "buy": 350,
+        "sell": 175
+      }
+    },
+    {
+      "id": "adamantine-axe",
+      "name": "Adamantine Axe",
+      "itemType": "weapon",
+      "tier": "adamantine",
+      "tierRank": 6,
+      "weaponType": "axe",
+      "icon": "🪓",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 6,
+        "damageMaxBonus": 6
+      },
+      "description": "Adamantine tier axe. Adds +6 to minimum and maximum damage.",
+      "saleValue": 350,
+      "saleValues": {
+        "buy": 350,
+        "sell": 175
+      }
+    },
+    {
+      "id": "adamantine-bow",
+      "name": "Adamantine Bow",
+      "itemType": "weapon",
+      "tier": "adamantine",
+      "tierRank": 6,
+      "weaponType": "bow",
+      "icon": "🏹",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "damageMinBonus": 6,
+        "damageMaxBonus": 6
+      },
+      "description": "Adamantine tier bow. Adds +6 to minimum and maximum damage.",
+      "saleValue": 350,
+      "saleValues": {
+        "buy": 350,
+        "sell": 175
+      }
+    },
+    {
+      "id": "adamantine-lance",
+      "name": "Adamantine Lance",
+      "itemType": "weapon",
+      "tier": "adamantine",
+      "tierRank": 6,
+      "weaponType": "lance",
+      "icon": "🔱",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 6,
+        "damageMaxBonus": 6
+      },
+      "description": "Adamantine tier lance. Adds +6 to minimum and maximum damage.",
+      "saleValue": 350,
+      "saleValues": {
+        "buy": 350,
+        "sell": 175
+      }
+    },
+    {
+      "id": "orichalcum-staff",
+      "name": "Orichalcum Healing Staff",
+      "itemType": "weapon",
+      "tier": "orichalcum",
+      "tierRank": 7,
+      "weaponType": "staff",
+      "icon": "🪄",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "healBonus": 7
+      },
+      "description": "Orichalcum tier healing staff. Restores +7 additional HP when healing.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "orichalcum-sword",
+      "name": "Orichalcum Sword",
+      "itemType": "weapon",
+      "tier": "orichalcum",
+      "tierRank": 7,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 7,
+        "damageMaxBonus": 7
+      },
+      "description": "Orichalcum tier sword. Adds +7 to minimum and maximum damage.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "orichalcum-axe",
+      "name": "Orichalcum Axe",
+      "itemType": "weapon",
+      "tier": "orichalcum",
+      "tierRank": 7,
+      "weaponType": "axe",
+      "icon": "🪓",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 7,
+        "damageMaxBonus": 7
+      },
+      "description": "Orichalcum tier axe. Adds +7 to minimum and maximum damage.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "orichalcum-bow",
+      "name": "Orichalcum Bow",
+      "itemType": "weapon",
+      "tier": "orichalcum",
+      "tierRank": 7,
+      "weaponType": "bow",
+      "icon": "🏹",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "damageMinBonus": 7,
+        "damageMaxBonus": 7
+      },
+      "description": "Orichalcum tier bow. Adds +7 to minimum and maximum damage.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "orichalcum-lance",
+      "name": "Orichalcum Lance",
+      "itemType": "weapon",
+      "tier": "orichalcum",
+      "tierRank": 7,
+      "weaponType": "lance",
+      "icon": "🔱",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 7,
+        "damageMaxBonus": 7
+      },
+      "description": "Orichalcum tier lance. Adds +7 to minimum and maximum damage.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "starforged-staff",
+      "name": "Starforged Healing Staff",
+      "itemType": "weapon",
+      "tier": "starforged",
+      "tierRank": 8,
+      "weaponType": "staff",
+      "icon": "🪄",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "healBonus": 8
+      },
+      "description": "Starforged tier healing staff. Restores +8 additional HP when healing.",
+      "saleValue": 450,
+      "saleValues": {
+        "buy": 450,
+        "sell": 225
+      }
+    },
+    {
+      "id": "starforged-sword",
+      "name": "Starforged Sword",
+      "itemType": "weapon",
+      "tier": "starforged",
+      "tierRank": 8,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 8,
+        "damageMaxBonus": 8
+      },
+      "description": "Starforged tier sword. Adds +8 to minimum and maximum damage.",
+      "saleValue": 450,
+      "saleValues": {
+        "buy": 450,
+        "sell": 225
+      }
+    },
+    {
+      "id": "starforged-axe",
+      "name": "Starforged Axe",
+      "itemType": "weapon",
+      "tier": "starforged",
+      "tierRank": 8,
+      "weaponType": "axe",
+      "icon": "🪓",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 8,
+        "damageMaxBonus": 8
+      },
+      "description": "Starforged tier axe. Adds +8 to minimum and maximum damage.",
+      "saleValue": 450,
+      "saleValues": {
+        "buy": 450,
+        "sell": 225
+      }
+    },
+    {
+      "id": "starforged-bow",
+      "name": "Starforged Bow",
+      "itemType": "weapon",
+      "tier": "starforged",
+      "tierRank": 8,
+      "weaponType": "bow",
+      "icon": "🏹",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "damageMinBonus": 8,
+        "damageMaxBonus": 8
+      },
+      "description": "Starforged tier bow. Adds +8 to minimum and maximum damage.",
+      "saleValue": 450,
+      "saleValues": {
+        "buy": 450,
+        "sell": 225
+      }
+    },
+    {
+      "id": "starforged-lance",
+      "name": "Starforged Lance",
+      "itemType": "weapon",
+      "tier": "starforged",
+      "tierRank": 8,
+      "weaponType": "lance",
+      "icon": "🔱",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 8,
+        "damageMaxBonus": 8
+      },
+      "description": "Starforged tier lance. Adds +8 to minimum and maximum damage.",
+      "saleValue": 450,
+      "saleValues": {
+        "buy": 450,
+        "sell": 225
+      }
+    },
+    {
+      "id": "aetherium-staff",
+      "name": "Aetherium Healing Staff",
+      "itemType": "weapon",
+      "tier": "aetherium",
+      "tierRank": 9,
+      "weaponType": "staff",
+      "icon": "🪄",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "healBonus": 9
+      },
+      "description": "Aetherium tier healing staff. Restores +9 additional HP when healing.",
+      "saleValue": 500,
+      "saleValues": {
+        "buy": 500,
+        "sell": 250
+      }
+    },
+    {
+      "id": "aetherium-sword",
+      "name": "Aetherium Sword",
+      "itemType": "weapon",
+      "tier": "aetherium",
+      "tierRank": 9,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 9,
+        "damageMaxBonus": 9
+      },
+      "description": "Aetherium tier sword. Adds +9 to minimum and maximum damage.",
+      "saleValue": 500,
+      "saleValues": {
+        "buy": 500,
+        "sell": 250
+      }
+    },
+    {
+      "id": "aetherium-axe",
+      "name": "Aetherium Axe",
+      "itemType": "weapon",
+      "tier": "aetherium",
+      "tierRank": 9,
+      "weaponType": "axe",
+      "icon": "🪓",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 9,
+        "damageMaxBonus": 9
+      },
+      "description": "Aetherium tier axe. Adds +9 to minimum and maximum damage.",
+      "saleValue": 500,
+      "saleValues": {
+        "buy": 500,
+        "sell": 250
+      }
+    },
+    {
+      "id": "aetherium-bow",
+      "name": "Aetherium Bow",
+      "itemType": "weapon",
+      "tier": "aetherium",
+      "tierRank": 9,
+      "weaponType": "bow",
+      "icon": "🏹",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "damageMinBonus": 9,
+        "damageMaxBonus": 9
+      },
+      "description": "Aetherium tier bow. Adds +9 to minimum and maximum damage.",
+      "saleValue": 500,
+      "saleValues": {
+        "buy": 500,
+        "sell": 250
+      }
+    },
+    {
+      "id": "aetherium-lance",
+      "name": "Aetherium Lance",
+      "itemType": "weapon",
+      "tier": "aetherium",
+      "tierRank": 9,
+      "weaponType": "lance",
+      "icon": "🔱",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 9,
+        "damageMaxBonus": 9
+      },
+      "description": "Aetherium tier lance. Adds +9 to minimum and maximum damage.",
+      "saleValue": 500,
+      "saleValues": {
+        "buy": 500,
+        "sell": 250
+      }
+    },
+    {
+      "id": "dragonsteel-staff",
+      "name": "Dragonsteel Healing Staff",
+      "itemType": "weapon",
+      "tier": "dragonsteel",
+      "tierRank": 10,
+      "weaponType": "staff",
+      "icon": "🪄",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "healBonus": 10
+      },
+      "description": "Dragonsteel tier healing staff. Restores +10 additional HP when healing.",
+      "saleValue": 550,
+      "saleValues": {
+        "buy": 550,
+        "sell": 275
+      }
+    },
+    {
+      "id": "dragonsteel-sword",
+      "name": "Dragonsteel Sword",
+      "itemType": "weapon",
+      "tier": "dragonsteel",
+      "tierRank": 10,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 10,
+        "damageMaxBonus": 10
+      },
+      "description": "Dragonsteel tier sword. Adds +10 to minimum and maximum damage.",
+      "saleValue": 550,
+      "saleValues": {
+        "buy": 550,
+        "sell": 275
+      }
+    },
+    {
+      "id": "dragonsteel-axe",
+      "name": "Dragonsteel Axe",
+      "itemType": "weapon",
+      "tier": "dragonsteel",
+      "tierRank": 10,
+      "weaponType": "axe",
+      "icon": "🪓",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 10,
+        "damageMaxBonus": 10
+      },
+      "description": "Dragonsteel tier axe. Adds +10 to minimum and maximum damage.",
+      "saleValue": 550,
+      "saleValues": {
+        "buy": 550,
+        "sell": 275
+      }
+    },
+    {
+      "id": "dragonsteel-bow",
+      "name": "Dragonsteel Bow",
+      "itemType": "weapon",
+      "tier": "dragonsteel",
+      "tierRank": 10,
+      "weaponType": "bow",
+      "icon": "🏹",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "damageMinBonus": 10,
+        "damageMaxBonus": 10
+      },
+      "description": "Dragonsteel tier bow. Adds +10 to minimum and maximum damage.",
+      "saleValue": 550,
+      "saleValues": {
+        "buy": 550,
+        "sell": 275
+      }
+    },
+    {
+      "id": "dragonsteel-lance",
+      "name": "Dragonsteel Lance",
+      "itemType": "weapon",
+      "tier": "dragonsteel",
+      "tierRank": 10,
+      "weaponType": "lance",
+      "icon": "🔱",
+      "isStartingWeapon": false,
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "damageMinBonus": 10,
+        "damageMaxBonus": 10
+      },
+      "description": "Dragonsteel tier lance. Adds +10 to minimum and maximum damage.",
+      "saleValue": 550,
+      "saleValues": {
+        "buy": 550,
+        "sell": 275
+      }
+    },
+    {
+      "id": "scouts-amulet",
+      "name": "Scout’s Amulet",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "📿",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "attackMaxRangeBonus": 1
+      },
+      "description": "A moonstone amulet that increases maximum attack range by 1.",
+      "saleValue": 175,
+      "saleValues": {
+        "buy": 175,
+        "sell": 87
+      }
+    },
+    {
+      "id": "horizon-amulet",
+      "name": "Horizon Amulet",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 4,
+      "unlockTier": 4,
+      "icon": "📿",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "attackMaxRangeBonus": 2
+      },
+      "description": "A refined moonstone amulet that increases maximum attack range by 2.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "granite-armor",
+      "name": "Granite Armor",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "🛡️",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "maxHpBonus": 6
+      },
+      "description": "Runed stone armor that increases maximum HP by 6.",
+      "saleValue": 175,
+      "saleValues": {
+        "buy": 175,
+        "sell": 87
+      }
+    },
+    {
+      "id": "wyrmplate-armor",
+      "name": "Wyrmplate Armor",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 5,
+      "unlockTier": 5,
+      "icon": "🛡️",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "maxHpBonus": 15
+      },
+      "description": "Scaled wyrmplate that increases maximum HP by 15.",
+      "saleValue": 475,
+      "saleValues": {
+        "buy": 475,
+        "sell": 237
+      }
+    },
+    {
+      "id": "soldiers-torque",
+      "name": "Soldier’s Torque",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "icon": "📿",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 1,
+        "damageMaxBonus": 1
+      },
+      "description": "A battlefield torque that adds +1 to minimum and maximum damage.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "warlords-torque",
+      "name": "Warlord’s Torque",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 6,
+      "unlockTier": 6,
+      "icon": "📿",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "damageMinBonus": 3,
+        "damageMaxBonus": 3
+      },
+      "description": "A commander’s torque that adds +3 to minimum and maximum damage.",
+      "saleValue": 550,
+      "saleValues": {
+        "buy": 550,
+        "sell": 275
+      }
+    },
+    {
+      "id": "trailblazer-boots",
+      "name": "Trailblazer Boots",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "🥾",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "moveDistanceBonus": 1,
+        "speedBonus": 2
+      },
+      "description": "Light boots that increase movement by 1 and speed by 2.",
+      "saleValue": 175,
+      "saleValues": {
+        "buy": 175,
+        "sell": 87
+      }
+    },
+    {
+      "id": "galewalker-boots",
+      "name": "Galewalker Boots",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 5,
+      "unlockTier": 5,
+      "icon": "🥾",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "moveDistanceBonus": 3,
+        "speedBonus": 6
+      },
+      "description": "Windbound boots that increase movement by 3 and speed by 6.",
+      "saleValue": 475,
+      "saleValues": {
+        "buy": 475,
+        "sell": 237
+      }
+    },
+    {
+      "id": "armsmasters-sigil",
+      "name": "Armsmaster’s Sigil",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 3,
+      "unlockTier": 3,
+      "icon": "🔰",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "weaponTypesAdded": [
+          "sword",
+          "axe",
+          "bow",
+          "lance",
+          "staff"
+        ]
+      },
+      "description": "A flexible training sigil that permits the wearer to equip any weapon type.",
+      "saleValue": 325,
+      "saleValues": {
+        "buy": 325,
+        "sell": 162
+      }
+    },
+    {
+      "id": "grandmasters-sigil",
+      "name": "Grandmaster’s Sigil",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 7,
+      "unlockTier": 7,
+      "icon": "🔰",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "weaponTypesAdded": [
+          "sword",
+          "axe",
+          "bow",
+          "lance",
+          "staff"
+        ],
+        "speedBonus": 4
+      },
+      "description": "An elite sigil that permits any weapon type and increases speed by 4.",
+      "saleValue": 625,
+      "saleValues": {
+        "buy": 625,
+        "sell": 312
+      }
+    },
+    {
+      "id": "fateweavers-diadem",
+      "name": "Fateweaver’s Diadem",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 4,
+      "unlockTier": 4,
+      "icon": "👑",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "alwaysMaxDamage": true
+      },
+      "description": "A silver diadem that makes every attack use the weapon’s maximum damage roll.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "sunlit-reliquary",
+      "name": "Sunlit Reliquary",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 4,
+      "unlockTier": 4,
+      "icon": "☀️",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "alwaysMaxHeal": true
+      },
+      "description": "A holy reliquary that lets a healer restore a selected ally to full HP.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "cutpurses-gloves",
+      "name": "Cutpurse Gloves",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "icon": "🧤",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "stealWeapon": true
+      },
+      "description": "Quick-fingered gloves: on a hit, steal the enemy’s non-stone weapon if the bag has space.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "waystone-locket",
+      "name": "Waystone Locket",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 3,
+      "unlockTier": 3,
+      "icon": "🔮",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "teleportToFriendly": true
+      },
+      "description": "A paired waystone. Use Teleport to Ally to relocate beside any friendly unit.",
+      "saleValue": 325,
+      "saleValues": {
+        "buy": 325,
+        "sell": 162
+      }
+    },
+    {
+      "id": "thunderlash-bracer",
+      "name": "Thunderlash Bracer",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 3,
+      "unlockTier": 3,
+      "icon": "⚡",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "pushDistance": 2
+      },
+      "description": "A charged bracer that pushes a surviving enemy up to 2 open squares away after a hit.",
+      "saleValue": 325,
+      "saleValues": {
+        "buy": 325,
+        "sell": 162
+      }
+    },
+    {
+      "id": "titan-bracer",
+      "name": "Titan Bracer",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 8,
+      "unlockTier": 8,
+      "icon": "⚡",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "pushDistance": 3,
+        "damageMinBonus": 1,
+        "damageMaxBonus": 1
+      },
+      "description": "A master-forged bracer that adds +1 damage and pushes a surviving enemy up to 3 open squares away after a hit.",
+      "saleValue": 700,
+      "saleValues": {
+        "buy": 700,
+        "sell": 350
+      }
+    },
+    {
+      "id": "cliffstride-boots",
+      "name": "Cliffstride Boots",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "icon": "🥾",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "climbMountains": true,
+        "moveDistanceBonus": 1
+      },
+      "description": "Iron-shod climbing boots. The wearer may cross and stand on mountain tiles and gains +1 movement. A unit on a mountain can be attacked only by ranged attackers.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "summit-striders",
+      "name": "Summit Striders",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 6,
+      "unlockTier": 6,
+      "icon": "🥾",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "climbMountains": true,
+        "moveDistanceBonus": 2,
+        "speedBonus": 3
+      },
+      "description": "Masterwork climbing boots. The wearer may cross and stand on mountain tiles, gains +2 movement and +3 speed, and remains protected from melee attacks while on a mountain.",
+      "saleValue": 550,
+      "saleValues": {
+        "buy": 550,
+        "sell": 275
+      }
+    },
+    {
+      "id": "riverglass-pendant",
+      "name": "Riverglass Pendant",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 3,
+      "unlockTier": 3,
+      "icon": "💧",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "crossWater": true
+      },
+      "description": "A water-bound pendant that lets the wearer cross and stand on water tiles. Without an equipped water-crossing relic, water is impassable.",
+      "saleValue": 325,
+      "saleValues": {
+        "buy": 325,
+        "sell": 162
+      }
+    },
+    {
+      "id": "tidewalker-greaves",
+      "name": "Tidewalker Greaves",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 7,
+      "unlockTier": 7,
+      "icon": "🌊",
+      "allowedTypes": [
+        "warrior",
+        "archer",
+        "knight",
+        "healer",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "crossWater": true,
+        "moveDistanceBonus": 1,
+        "speedBonus": 3
+      },
+      "description": "Enchanted greaves that let the wearer cross and stand on water tiles while gaining +1 movement and +3 speed. Water remains impassable without this capability.",
+      "saleValue": 625,
+      "saleValues": {
+        "buy": 625,
+        "sell": 312
+      }
+    },
+    {
+      "id": "healing-potion",
+      "name": "Healing Potion",
+      "itemType": "consumable",
+      "tier": "potion",
+      "tierRank": 0,
+      "unlockTier": 0,
+      "icon": "🧪",
+      "saleValue": 50,
+      "stats": {
+        "healAmount": 10
+      },
+      "description": "A red restorative draught. Use as a turn action to restore 10 HP to the holder.",
+      "saleValues": {
+        "buy": 50,
+        "sell": 25
+      }
+    },
+    {
+      "id": "greater-healing-potion",
+      "name": "Greater Healing Potion",
+      "itemType": "consumable",
+      "tier": "potion",
+      "tierRank": 3,
+      "unlockTier": 3,
+      "icon": "🧪",
+      "saleValue": 125,
+      "stats": {
+        "healAmount": 20
+      },
+      "description": "A refined restorative draught. Use as a turn action to restore 20 HP to the holder.",
+      "saleValues": {
+        "buy": 125,
+        "sell": 62
+      }
+    },
+    {
+      "id": "elixir-of-vigor",
+      "name": "Elixir of Vigor",
+      "itemType": "consumable",
+      "tier": "potion",
+      "tierRank": 7,
+      "unlockTier": 7,
+      "icon": "⚗️",
+      "saleValue": 250,
+      "stats": {
+        "healAmount": 35
+      },
+      "description": "A rare elixir. Use as a turn action to restore 35 HP to the holder.",
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    }
+  ]
+}

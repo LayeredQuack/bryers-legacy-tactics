@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lantern &amp; Lintel — Bryer’s Legacy Tactics Art Direction</title>
+  <style>
+    :root{color-scheme:light;--ink:#17233a;--muted:#465267;--rule:#b7ab93;--paper:#fcf8ee;--panel:#f3ead7;--brass:#714723;--white:#fffdf8}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.58 system-ui,sans-serif}
+    header{background:var(--ink);color:#f7e7c6;border-bottom:6px solid #c28f38}
+    .wrap{max-width:70rem;margin:auto;padding:clamp(1.15rem,4vw,3rem)}
+    header .wrap{padding-top:2.45rem;padding-bottom:2.2rem}
+    h1,h2,h3{color:inherit;line-height:1.12;margin:0 0 .65em}
+    h1,h2{font-family:Georgia,serif}
+    h1{font-size:clamp(2.4rem,7vw,4.55rem);margin:0 0 .28em;font-weight:normal}
+    h2{font-size:clamp(1.65rem,3.5vw,2.25rem);margin-bottom:.45em}
+    h3{font-size:1.08rem}
+    p{margin:.5em 0 1em}
+    header p{max-width:58ch;margin-bottom:0}
+    .label{font-size:.8rem;text-transform:uppercase;letter-spacing:.12em;font-weight:750}
+    section{padding-top:1.65rem;margin-top:1.55rem;border-top:1px solid var(--rule)}
+    section:first-child{margin-top:0;padding-top:0;border-top:0}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1rem}
+    .card{padding:1rem;background:var(--white);border:1px solid var(--rule);min-width:0}
+    .card p:last-child{margin-bottom:0}
+    .palette{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.7rem}
+    .swatch{margin:0;min-width:4.7rem;flex:0 1 auto}
+    .chip{display:block;width:100%;height:1.65rem;background:var(--chip);border:1px solid #17233a}
+    code{font-family:ui-monospace,monospace;font-size:.9em;overflow-wrap:anywhere}
+    .swatch code{display:block;padding-top:.24rem}
+    .note{color:var(--muted);font-size:.94rem}
+    table{width:100%;border-collapse:collapse;margin:.6rem 0 1.1rem;background:var(--white)}
+    th,td{vertical-align:top;text-align:left;padding:.58rem .75rem;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+    thead th{background:var(--panel)}
+    tbody th{font-weight:680}
+    td .chip{height:.95rem;margin-bottom:.12rem}
+    ol,ul{padding-left:1.45rem;margin-top:.45em}
+    li+li{margin-top:.42em}
+    .callout{border-left:4px solid #c28f38;padding:.7rem 1rem;background:var(--panel)}
+    .callout p{margin:.25em 0}
+    @media(max-width:39rem){th,td{padding:.45rem .28rem}.themes{font-size:.78rem}.themes code{font-size:inherit}}
+    @media print{header{color:var(--ink);background:transparent}.card,tr,.callout{break-inside:avoid}.chip,thead th{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+  </style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="label">Bryer’s Legacy Tactics · Phase 4 / Step 14</div>
+    <h1>Lantern &amp; Lintel</h1>
+    <p>Original 16-bit fantasy tactics art direction. Dark iron, dyed field cloth, and brass-trimmed roadside buildings. Read the battlefield first; notice the craft second.</p>
+  </div>
+</header>
+<main class="wrap">
+<section id="direction">
+  <h2>01 / What the player reads first</h2>
+  <div class="grid">
+    <article class="card"><h3>Unit class by silhouette</h3><p>Use a high three-quarter view, consistent body scale, and a clear pose. Leave negative space around the bow, staff, or shield. A player should recognize the class before seeing its face or weapon badge.</p></article>
+    <article class="card"><h3>Team by shape and color</h3><p>Azure uses blue cloth and a forked tab. Crimson uses red cloth and a pointed tab. Put the tab in the same visible position on both variants. Do not rely on hue alone, or alter a unit’s class silhouette to show its faction.</p></article>
+    <article class="card"><h3>Terrain by pattern</h3><p>Open ground stays quiet. Tree masses, rock ridges, and ripple bands distinguish forests, mountains, and water even without color. Buildings use roof and doorway profiles, with brass reserved for trim.</p></article>
+  </div>
+  <p class="callout">Use original silhouettes, poses, faction marks, color ramps, and tiles. Do not trace, recolor, or import recognizable assets from <cite>Fire Emblem</cite> or other games. Use the broad era conventions—hard pixels and limited shading—not another game’s specific designs.</p>
+</section>
+<section id="palette">
+  <h2>02 / Palette and pixel rules</h2>
+  <p>Use one consistent light source from the upper left. Build each material with a shadow, midtone, and highlight. Use one source pixel for the exterior contour, but keep important shapes at least two source pixels thick where space allows. Use broad clusters instead of isolated speckles, gradients, or blurred edges.</p>
+  <div class="grid">
+    <article class="card"><h3>Iron and canvas</h3><p class="note">Shared outline, steel shadow, steel face, pale highlights.</p><div class="palette">
+      <figure class="swatch"><span class="chip" style="--chip:#17233A"></span><figcaption><code>#17233A</code></figcaption></figure>
+      <figure class="swatch"><span class="chip" style="--chip:#39455F"></span><figcaption><code>#39455F</code></figcaption></figure>
+      <figure class="swatch"><span class="chip" style="--chip:#77899A"></span><figcaption><code>#77899A</code></figcaption></figure>
+      <figure class="swatch"><span class="chip" style="--chip:#E7EDF0"></span><figcaption><code>#E7EDF0</code></figcaption></figure>
+    </div></article>
+    <article class="card"><h3>Azure cloth</h3><p class="note">Shadow → midtone → edge light. Reserve for friendlies.</p><div class="palette">
+      <figure class="swatch"><span class="chip" style="--chip:#234E84"></span><figcaption><code>#234E84</code></figcaption></figure>
+      <figure class="swatch"><span class="chip" style="--chip:#3F7FC3"></span><figcaption><code>#3F7FC3</code></figcaption></figure>
+      <figure class="swatch"><span class="chip" style="--chip:#A0C9F0"></span><figcaption><code>#A0C9F0</code></figcaption></figure>
+    </div></article>
+    <article class="card"><h3>Crimson cloth</h3><p class="note">Shadow → midtone → edge light. Reserve for enemies.</p><div class="palette">
+      <figure class="swatch"><span class="chip" style="--chip:#762B3B"></span><figcaption><code>#762B3B</code></figcaption></figure>
+      <figure class="swatch"><span class="chip" style="--chip:#C44855"></span><figcaption><code>#C44855</code></figcaption></figure>
+      <figure class="swatch"><span class="chip" style="--chip:#F2A28A"></span><figcaption><code>#F2A28A</code></figcaption></figure>
+    </div></article>
+    <article class="card"><h3>Brass trim</h3><p class="note">Lintels, hardware, and crown accents; avoid solid gold walls.</p><div class="palette">
+      <figure class="swatch"><span class="chip" style="--chip:#714723"></span><figcaption><code>#714723</code></figcaption></figure>
+      <figure class="swatch"><span class="chip" style="--chip:#C28F38"></span><figcaption><code>#C28F38</code></figcaption></figure>
+      <figure class="swatch"><span class="chip" style="--chip:#F1D186"></span><figcaption><code>#F1D186</code></figcaption></figure>
+    </div></article>
+  </div>
+  <p class="note">These are proposed art values, not changes to the game’s configured themes.</p>
+</section>
+<section id="units">
+  <h2>03 / Units, equipment, and effects</h2>
+  <table>
+    <thead><tr><th scope="col">Class</th><th scope="col">Silhouette cue</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Warrior</th><td>Staggered boots, one raised shoulder, and a broad diagonal blade pose. Keep the body compact.</td></tr>
+      <tr><th scope="row">Healer</th><td>Upright lantern-staff and a split robe hem. Use open space between the staff and torso.</td></tr>
+      <tr><th scope="row">Archer</th><td>A crescent bow with a visible gap and a short quiver over the back.</td></tr>
+      <tr><th scope="row">Knight</th><td>Mounted profile: visible horse head and forward chest, with the rider’s torso above.</td></tr>
+      <tr><th scope="row">Heavy Infantry</th><td>Broad torso, squared stance, and a rectangular tower shield that reads wider than a Warrior.</td></tr>
+      <tr><th scope="row">King overlay</th><td>A three-point brass crown above the class silhouette plus the existing <strong>KING</strong> label. Keep the faction tab visible. Do not replace the base class sprite.</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><strong>Weapons:</strong> Sword = straight blade and crossguard; staff = tall shaft and lantern head; axe = offset wedge; lance = long shaft and narrow spearhead; bow = curved limbs and a visible string gap. The lower-right equipment badge shows the actual equipped weapon. Keep the class pose readable regardless of that badge.</li>
+    <li><strong>Items and UI:</strong> Use a flask, boot, pendant, or similar distinct outline before using material color to distinguish variants. Keep equipment names and action labels as text. Leave health bars and numerical damage as separate, high-contrast overlays.</li>
+    <li><strong>Effects:</strong> Differentiate projectile (shaft and point), melee (short crescent slash), and healing (outward sparkles with a plus). Preserve a dark-backed damage number and existing combat timing. Distinguish counter effects with direction and timing, not color alone.</li>
+  </ul>
+</section>
+<section id="terrain">
+  <h2>04 / Terrain and structures</h2>
+  <p>Start from these midtones. Keep the terrain shape cues across every theme: sparse texture for open ground, clustered silhouettes for forest, hard facets for mountains, and horizontal ripple bands for water. Avoid a frosted water tile that could be read as safe open snow.</p>
+  <table class="themes" aria-label="Proposed terrain midtones by theme">
+    <thead><tr><th scope="col">Theme</th><th scope="col">Open</th><th scope="col">Forest</th><th scope="col">Mountain</th><th scope="col">Water</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Field</th><td><span class="chip" style="--chip:#8FA76A"></span><code>#8FA76A</code></td><td><span class="chip" style="--chip:#3F684F"></span><code>#3F684F</code></td><td><span class="chip" style="--chip:#657288"></span><code>#657288</code></td><td><span class="chip" style="--chip:#437F96"></span><code>#437F96</code></td></tr>
+      <tr><th scope="row">Ice</th><td><span class="chip" style="--chip:#DCE9EF"></span><code>#DCE9EF</code></td><td><span class="chip" style="--chip:#618883"></span><code>#618883</code></td><td><span class="chip" style="--chip:#8296AC"></span><code>#8296AC</code></td><td><span class="chip" style="--chip:#467E9E"></span><code>#467E9E</code></td></tr>
+      <tr><th scope="row">Desert</th><td><span class="chip" style="--chip:#D9BB7D"></span><code>#D9BB7D</code></td><td><span class="chip" style="--chip:#786C43"></span><code>#786C43</code></td><td><span class="chip" style="--chip:#9D634B"></span><code>#9D634B</code></td><td><span class="chip" style="--chip:#4E8790"></span><code>#4E8790</code></td></tr>
+      <tr><th scope="row">Swamp</th><td><span class="chip" style="--chip:#7D8C54"></span><code>#7D8C54</code></td><td><span class="chip" style="--chip:#405D47"></span><code>#405D47</code></td><td><span class="chip" style="--chip:#646D71"></span><code>#646D71</code></td><td><span class="chip" style="--chip:#365D68"></span><code>#365D68</code></td></tr>
+    </tbody>
+  </table>
+  <p><strong>Structures:</strong> settlement = paired roofs; castle = twin turrets; fortress = low square tower with a slit; stronghold = wide gatehouse with a pennant; store = striped awning; tavern = hanging lantern sign; ruins = broken lintel and rubble. Share brass lintels and dark recessed doors, but keep the silhouettes distinct. Visited and ruined sites need different graphic cues, not just reduced brightness.</p>
+</section>
+<section id="handoff">
+  <h2>05 / Sprite handoff and review</h2>
+  <table>
+    <thead><tr><th scope="col">Asset</th><th scope="col">Source frame</th><th scope="col">Placement</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Unit, including Kings’ base class</th><td>32 × 32 px</td><td>Transparent; ground anchor at bottom center. Keep headroom and use a separate crown overlay.</td></tr>
+      <tr><th scope="row">Terrain or structure</th><td>32 × 32 px</td><td>Terrain is edge-to-edge; structures are transparent overlays with a consistent footprint.</td></tr>
+      <tr><th scope="row">Weapon, item, or UI icon</th><td>16 × 16 px</td><td>Transparent; center the readable silhouette. Leave a one-pixel margin where practical.</td></tr>
+      <tr><th scope="row">Combat effect or crown overlay</th><td>16 × 16 or 32 × 32 px</td><td>Transparent. Align the crown to the unit’s head; anchor effects to their source or target as appropriate.</td></tr>
+    </tbody>
+  </table>
+  <p><strong>Board fit:</strong> Keep the current 15 × 11 grid and 60 px logical cells (900 × 660 canvas). Preview at 1× and 2×, then at actual board size with nearest-neighbor scaling. A 32 px tile scaled to 60 px uses a non-integer ratio, so inspect outlines at that size for uneven strokes. Do not resize the board or change hitboxes to fit the art.</p>
+  <p><strong>Layers:</strong> Terrain and structures first; movement, attack, and heal highlights next; units, equipment, and health next; selection outline and effects on top. For later review, distinguish movement with corner ticks, attack with crosshatching, and heal with plus marks if fills alone get lost against a theme. Do not change the rules each highlight represents.</p>
+  <ol>
+    <li>Check class and team recognition on all four themes, including a grayscale pass. Check crown, equipment badge, health bar, and selection with units on adjacent tiles.</li>
+    <li>Check that open ground, forest, mountain, and water stay distinct beneath reach and target highlights. Verify a shop, tavern, and ruined site are recognizable at normal board zoom.</li>
+    <li><strong>Step 15:</strong> Prototype the manifest and a small placeholder sheet. Use stable keys such as <code>unit-warrior-blue</code> and <code>weapon-sword</code>, integer source rectangles, and nonblocking loading. Verify nearest-neighbor rendering and keep the existing art path available if the sheet or an entry is missing.</li>
+  </ol>
+  <p class="callout">Step 14 is a design checkpoint only. No production sprites, sprite manifest, renderer changes, or embedded assets ship with this step.</p>
+</section>
+</main>
+</body>
+</html>

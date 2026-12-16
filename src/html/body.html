@@ -1,0 +1,124 @@
+</head>
+
+<body>
+  <div id="game">
+    <header>
+      <h1>⚔ Azure Tactics: Instructor's Gauntlet</h1>
+      <div class="headerActions">
+        <div id="phase">Loading campaign…</div>
+        <div class="settingsWrap"><button id="settingsButton" class="gearButton" type="button"
+            aria-label="Open settings" aria-expanded="false" data-action="settings-toggle">⚙</button>
+          <div id="settingsMenu" class="settingsMenu" role="menu" aria-label="Game settings">
+            <div class="settingsTitle">Settings</div><button type="button" role="menuitem"
+              data-action="settings-save">Save Game</button><button type="button" role="menuitem"
+              data-action="settings-load">Load Game</button><button type="button" role="menuitem"
+              data-action="settings-config">Load Config File</button><button type="button" role="menuitem"
+              data-action="settings-reset-panes">Reset Pane Order</button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section class="boardWrap">
+        <div class="mapStage"><canvas id="board" width="900" height="660" aria-label="Tactical battlefield"></canvas>
+          <div class="banner" id="banner">
+            <div id="bannerBody"></div>
+          </div>
+          <div id="tradePanel" class="tradePanel" hidden aria-live="polite">
+            <h3>Trade Items</h3>
+            <p id="tradeHint" class="contextHint">Move an item between adjacent allies. Moving an item spends this
+              unit's action.</p>
+            <label for="tradeTarget">Adjacent ally</label><select id="tradeTarget"></select>
+            <div class="tradeColumns">
+              <div><label for="tradeFrom">Current unit bag</label><select id="tradeFrom"></select></div>
+              <div><label for="tradeTo">Ally bag</label><select id="tradeTo"></select></div>
+            </div>
+            <div class="tradeButtons"><button type="button" data-action="trade-give">Give →</button><button
+                type="button" data-action="trade-take">← Take</button></div>
+            <div class="tradeButtons"><button type="button" data-action="trade-done">Done</button><button type="button"
+                data-action="trade-cancel">Cancel</button></div>
+          </div>
+        </div>
+        <div id="shopPanel" class="tradePanel shopPanel" hidden aria-live="polite">
+          <h3 id="shopTitle">Shop</h3>
+          <p id="shopHint" class="contextHint"></p>
+          <div id="shopStock"></div>
+          <div class="tradeButtons"><button type="button" data-action="shop-close">Done</button><button type="button"
+              data-action="shop-close">Close</button></div>
+        </div>
+        <div class="boardControls" aria-label="Turn controls"><button id="nextUnit" type="button"
+            data-action="next-unit">Next Unit</button><button id="unselectUnit" type="button"
+            data-action="unselect">Unselect</button><button id="endTurn" type="button" data-action="end-phase">End
+            Player Phase</button></div>
+      </section>
+      <aside class="side" id="sidePanes">
+        <section class="card pane" data-pane="selected" draggable="true">
+          <div class="paneHeader"><span class="dragHandle" title="Drag to reorder" aria-hidden="true">⠿</span>
+            <h2>Selected Unit</h2>
+            <div class="paneButtons"><button type="button" class="paneMove" aria-label="Move Selected Unit pane up"
+                data-action="pane-move" data-direction="-1">↑</button><button type="button" class="paneMove"
+                aria-label="Move Selected Unit pane down" data-action="pane-move" data-direction="1">↓</button></div>
+          </div>
+          <div id="unitInfo" class="muted">Loading roster…</div>
+          <div id="actionMenu" class="contextMenu selectedActions" hidden aria-live="polite">
+            <h3 id="actionMenuTitle">Unit Actions</h3>
+            <p class="contextHint">Choose the unit's post-move action.</p>
+            <button id="actionAttack" type="button" data-action="attack">Attack</button>
+            <button id="actionHeal" type="button" data-action="heal">Heal Ally</button>
+            <button id="actionTrade" type="button" data-action="trade-open">Trade</button>
+            <button id="actionTeleport" type="button" data-action="teleport">Teleport to Ally</button>
+            <button id="actionShop" type="button" data-action="shop-open">Shop</button>
+            <button id="actionVisit" type="button" data-action="visit">Visit Settlement</button>
+            <button id="actionUndo" type="button" data-action="undo">Undo Move</button>
+            <button id="actionWait" type="button" data-action="wait">Wait</button>
+          </div>
+        </section>
+        <section class="card pane" data-pane="orders" draggable="true">
+          <div class="paneHeader"><span class="dragHandle" title="Drag to reorder" aria-hidden="true">⠿</span>
+            <h2>Orders</h2>
+            <div class="paneButtons"><button type="button" class="paneMove" aria-label="Move Orders pane up"
+                data-action="pane-move" data-direction="-1">↑</button><button type="button" class="paneMove"
+                aria-label="Move Orders pane down" data-action="pane-move" data-direction="1">↓</button></div>
+          </div>
+          <p class="help">Use the controls below the board to choose your next unspent unit or finish the player phase.
+            Drag panes by their handles to reorganize this side panel.</p>
+          <h2 style="margin-top:12px">Combat Log</h2>
+          <div id="log"></div>
+        </section>
+        <section class="card pane" data-pane="run" draggable="true">
+          <div class="paneHeader"><span class="dragHandle" title="Drag to reorder" aria-hidden="true">⠿</span>
+            <h2>Run Status</h2>
+            <div class="paneButtons"><button type="button" class="paneMove" aria-label="Move Run Status pane up"
+                data-action="pane-move" data-direction="-1">↑</button><button type="button" class="paneMove"
+                aria-label="Move Run Status pane down" data-action="pane-move" data-direction="1">↓</button></div>
+          </div>
+          <div id="runInfo" class="muted"></div>
+        </section>
+        <section class="card pane" data-pane="battlefield" draggable="true">
+          <div class="paneHeader"><span class="dragHandle" title="Drag to reorder" aria-hidden="true">⠿</span>
+            <h2>Battlefield</h2>
+            <div class="paneButtons"><button type="button" class="paneMove" aria-label="Move Battlefield pane up"
+                data-action="pane-move" data-direction="-1">↑</button><button type="button" class="paneMove"
+                aria-label="Move Battlefield pane down" data-action="pane-move" data-direction="1">↓</button></div>
+          </div>
+          <div class="legend"><span><i class="dot" style="background:#2867bf"></i>Azure company</span><span><i
+                class="dot" style="background:#be3b42"></i>Crimson enemy</span><span>♛ King: crown + class /
+              weapon</span><span>✚ Healer: restores allies</span><span>🏠 / 🏰 Visit once</span><span>🌲 Forest: −1
+              damage</span><span>🏰 Castle: −2 damage</span><span>🏘 / 🏰 start turn: +15% HP</span><span>🏯 Stronghold:
+              capture objective</span><span>⛰ / 🌊 require gear</span></div>
+          <div id="triangleInfo" class="triangleInfo" aria-label="Weapon triangle"></div>
+          <p class="help">Center icon = unit class; lower-right icon = equipped weapon. Click a tile or any unit to
+            inspect it. Right-click a blue unit with an action remaining to choose Attack, Heal, Trade, Visit, or Wait
+            without moving. After moving a blue unit, choose Attack, Trade, Shop, Visit, Undo Move, or Wait. Potions can
+            be used from a unit bag as that unit’s turn action. Trade appears only beside an ally; Visit appears only on
+            an unvisited active settlement. Mountains require climbing boots and protect occupants from melee attacks;
+            unbridged water requires a water-crossing relic. Bridges are passable without gear. Allies do not block
+            travel routes, but no unit can end on an occupied tile.</p>
+        </section>
+      </aside>
+    </main>
+    <!-- Shared by the Settings menu and startup configuration loader. Keep this input in the document. -->
+    <input id="configFile" type="file" accept=".json,application/json" hidden aria-hidden="true">
+    <footer>Original standalone tactical fantasy campaign. It loads bltConfigs.json automatically when served together;
+      direct file opening can use the embedded matching roster or the Load Config File button.</footer>
+  </div>

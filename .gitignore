@@ -1,0 +1,6 @@
+dist/
+*.tmp
+zup.sh
+unzup.sh
+zup.ps1
+unzup.sh
