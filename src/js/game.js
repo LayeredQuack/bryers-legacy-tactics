@@ -34,25 +34,6 @@ let cfg = structuredClone(DEFAULT_CONFIG),
     strongholdCaptured: false,
     defeatedKings: []
   };
-const starts = [
-  [1, 1],
-  [1, 3],
-  [1, 5],
-  [1, 7],
-  [1, 9],
-  [2, 2],
-  [2, 4],
-  [2, 6],
-  [2, 8],
-  [3, 9],
-  [3, 1],
-  [3, 3],
-  [3, 5],
-  [3, 7],
-  [3, 8],
-  [2, 9]
-];
-
 // Read the scenario's water-passability flag; tile traversal is handled by the map module.
 function isWaterPassable() {
   return !!activeBlock().waterPassable;
@@ -465,6 +446,7 @@ function nextMovableUnit() {
   inspected = chosen;
   reachable = getReach(chosen);
   nextUnitCursor = all.indexOf(chosen);
+  centerBattlefield(chosen);
   updateUI();
   draw();
 }

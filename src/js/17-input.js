@@ -1,6 +1,4 @@
-/* Phase 3, Step 13: board input, delegated controls, and pane drag/drop. */
-
-let draggedPane = null;
+/* Canvas input, delegated action buttons, and keyboard shortcuts. */
 
 // Handle right-click inspection or open actions for an eligible blue unit without moving it.
 function onContextMenu(e) {
@@ -131,21 +129,29 @@ function onClick(e) {
 // The action names are fixed; payloads are data, never program text.
 // Route a recognized button action to its handler after checking any supplied slot or direction.
 function dispatchInputAction(button) {
-  const { action, index, itemId, direction } = button.dataset;
+  const { action, index, itemId, panelKey } = button.dataset;
   switch (action) {
+    case 'map-detail': return setBattlefieldView(false);
+    case 'map-overview': return setBattlefieldView(true);
     case 'settings-toggle': return toggleSettings();
-    case 'settings-save':
-      saveGame();
-      return closeSettings();
-    case 'settings-load':
-      loadSavedGame();
-      return closeSettings();
+    case 'settings-reset-view': return resetBattlefieldSize();
+    case 'settings-save-as':
+      closeSettings();
+      return saveCampaignFile();
+    case 'settings-load-file':
+      closeSettings();
+      return openSaveFilePicker();
+    case 'settings-download-save':
+      closeSettings();
+      return saveCampaignFile(true);
+    case 'settings-load-browser':
+      closeSettings();
+      return loadBrowserCampaignSave();
     case 'settings-config':
       openConfigPicker();
       return closeSettings();
-    case 'settings-reset-panes':
-      resetPaneOrder();
-      return closeSettings();
+    case 'info-toggle': return toggleInfoPopover(panelKey);
+    case 'info-close': return panelKey === openInfoKey && closeInfoPopover();
     case 'next-unit': return nextMovableUnit();
     case 'unselect': return unselectCurrentUnit();
     case 'end-phase': return endPlayerTurn();
@@ -168,11 +174,6 @@ function dispatchInputAction(button) {
     case 'tavern-recruit': return recruitAtTavern();
     case 'campaign-continue': return nextLevel();
     case 'campaign-restart': return newGame();
-    case 'pane-move': {
-      const pane = button.closest('.pane[data-pane]');
-      if (pane && (direction === '-1' || direction === '1')) return movePane(pane.dataset.pane, Number(direction));
-      return;
-    }
     case 'bag-equip':
     case 'bag-use':
     case 'shop-sell': {
@@ -198,62 +199,50 @@ function onInputClick(event) {
   return result;
 }
 
-// Refresh trade choices or load a selected configuration file.
+// Refresh trade choices or read a selected local save or configuration file.
 function onInputChange(event) {
+  if (event.target.id === 'viewWidth') return setBattlefieldDimension('width', event.target.value);
+  if (event.target.id === 'viewHeight') return setBattlefieldDimension('height', event.target.value);
   if (event.target.id === 'tradeTarget') return renderTradePanel();
+  if (event.target.id === 'campaignSaveFile') return loadCampaignFile(event);
   if (event.target.id === 'configFile') return loadConfigFile(event);
 }
 
-// Close Settings when the player presses Escape.
+const CONTROL_SHORTCUTS = Object.freeze({ n: 'nextUnit', u: 'unselectUnit', d: 'mapDetail', o: 'mapOverview' });
+
+// Route keyboard shortcuts through the same controls as clicks; never intercept typing.
 function onInputKeydown(event) {
-  if (event.key === 'Escape')
-    closeSettings();
-}
-
-// Restore sidebar order and attach each pane's drag-and-drop handlers.
-function initPaneReorder() {
-  restorePaneOrder();
-  for (const pane of paneNodes()) {
-    // Track the dragged pane and mark it visually while dragging.
-    pane.addEventListener('dragstart', event => {
-      draggedPane = pane;
-      pane.classList.add('dragging');
-      event.dataTransfer.effectAllowed = 'move';
-    });
-    // Clear drag styling and persist the final order.
-    pane.addEventListener('dragend', () => {
-      pane.classList.remove('dragging');
-      paneNodes().forEach(p => p.classList.remove('dropTarget'));
-      draggedPane = null;
-      savePaneOrder();
-    });
-    // Mark the current drop target and allow the drop.
-    pane.addEventListener('dragover', event => {
-      if (!draggedPane || draggedPane === pane) return;
+  if (event.defaultPrevented || event.isComposing) return;
+  if (event.key === 'Escape') {
+    if (document.getElementById('settingsMenu').classList.contains('show')) {
+      closeSettings();
+      document.getElementById('settingsButton').focus({ preventScroll: true });
       event.preventDefault();
-      paneNodes().forEach(p => p.classList.remove('dropTarget'));
-      pane.classList.add('dropTarget');
-      event.dataTransfer.dropEffect = 'move';
-    });
-    // Clear the drop highlight after the pointer leaves a pane.
-    pane.addEventListener('dragleave', () => pane.classList.remove('dropTarget'));
-    // Insert the dragged pane before or after the target based on the pointer's height.
-    pane.addEventListener('drop', event => {
+    } else if (closeInfoPopover()) {
       event.preventDefault();
-      if (!draggedPane || draggedPane === pane) return;
-      const rect = pane.getBoundingClientRect(),
-        host = document.getElementById('sidePanes');
-      host.insertBefore(draggedPane, event.clientY < rect.top + rect.height / 2 ? pane : pane.nextSibling);
-    });
+    }
+    return;
   }
+  if (!mapLayout || event.repeat || event.altKey || event.ctrlKey || event.metaKey || shopUnit || tradeUnit
+    || event.target?.isContentEditable || event.target?.closest?.('input, textarea, select')) return;
+  if (document.getElementById('settingsMenu').classList.contains('show')) return;
+  const key = event.key.toLowerCase();
+  const id = event.shiftKey ? (key === 'e' ? 'endTurn' : null) : CONTROL_SHORTCUTS[key];
+  if (!id) return;
+  const button = document.getElementById(id);
+  if (!button || button.disabled) return;
+  event.preventDefault();
+  button.click();
 }
 
-// Register board and document input listeners and initialize sidebar reordering.
+// Register the board and document input listeners.
 function initInput() {
   C.addEventListener('click', onClick);
   C.addEventListener('contextmenu', onContextMenu);
   document.addEventListener('click', onInputClick);
   document.addEventListener('change', onInputChange);
   document.addEventListener('keydown', onInputKeydown);
-  initPaneReorder();
+  globalThis.addEventListener('resize', refreshBattlefieldView);
+  initBattlefieldSize();
+  setBattlefieldView(false);
 }

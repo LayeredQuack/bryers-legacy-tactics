@@ -51,7 +51,8 @@ function configureBlockState() {
 function createVip() {
   let types = Object.keys(cfg.units).filter(t => t !== 'healer'),
     type = pick(types),
-    vip = makeBlue(type, 'Bryers', 2, 5);
+    point = deploymentPoints('blue').find(([x, y]) => !at(x, y)),
+    vip = makeBlue(type, 'Bryers', ...(point || [1, 1]));
   vip.isVip = true;
   vip.hp = unitMaxHp(vip);
   blockState.vipId = vip.id;
@@ -139,8 +140,13 @@ function themeKey() {
 
 // Resolve the theme's display data from the config or built-in defaults.
 function currentTheme() {
-  let set = cfg.map && cfg.map.themes || BUILTIN_THEMES;
-  return set[themeKey()] || set.field || BUILTIN_THEMES.field;
+  const key = themeKey();
+  const fallbackKey = key === 'snow' ? 'ice' : key;
+  const themes = cfg.map?.themes;
+  const defaults = DEFAULT_CONFIG.map.themes;
+  return (themes && Object.hasOwn(themes, key) ? themes[key] : null)
+    || (key === 'snow' ? themes?.ice : null)
+    || (Object.hasOwn(defaults, fallbackKey) ? defaults[fallbackKey] : null) || themes?.field || defaults.field;
 }
 
 // Look up a color in the current theme or use the caller's fallback.
@@ -158,7 +164,7 @@ function difficultyTier() {
 function enemyDifficulty() {
   return cfg.game.enemyDifficulty || {
     levelsPerTier: 8,
-    baseEnemyCount: 4,
+    baseEnemyCount: 7,
     extraEnemiesPerTier: 1,
     maxEnemyCount: 8,
     hpScalePerTier: .18,
@@ -181,13 +187,15 @@ function startLevel(first = false) {
   locked = false;
   currentKing = null;
   configureBlockState();
+  sizeBattlefield(WORLD_WIDTH, WORLD_HEIGHT);
   generateMapLayout();
   applyBlockMapFeatures();
   prepareSettlementLoot();
   let blues = alive('blue').filter(u => !u.isVip);
+  const starts = deploymentPoints('blue');
   // Move surviving regular blue units to spawn tiles and apply any between-block recovery.
   blues.forEach((u, i) => {
-    let p = starts[i];
+    let p = starts[i] || [0, 0];
     u.x = p[0];
     u.y = p[1];
     u.hasMoved = false;
@@ -205,26 +213,63 @@ function startLevel(first = false) {
     || 'Defeat the enemy.'));
   updateUI();
   draw();
+  if (blues.length) centerBattlefield(blues[0]);
 }
 
-// Return the ordered default deployment tiles for the red side.
-function enemySpawnPoints() {
-  return [[12, 1], [13, 3], [11, 5], [13, 7], [11, 9], [12, 8], [13, 5], [12, 4], [12, 2], [11, 3]];
+// Match the deployment clearing reserved by the map generator.
+function deploymentColumn(team) {
+  const inset = Math.round((W - 1) * .18);
+  return team === 'blue' ? inset : W - 1 - inset;
 }
 
-// Append an enemy only when the requested deployment point exists and is unoccupied.
-function spawnEnemyAt(type, name, point, isKing = false, instructor = null) {
-  if (point && !at(point[0], point[1]))
-    units.push(makeEnemy(type, name, point[0], point[1], isKing, instructor));
+// Use clear cells ordered around each side's center, excluding structures and blocked tiles.
+function deploymentPoints(team) {
+  const cx = deploymentColumn(team), cy = Math.floor(H / 2);
+  const options = [];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (!terrainBlocked(tile(x, y)) && tile(x, y) !== 'B' && !siteAt(x, y)) options.push([x, y]);
+    }
+  }
+  const score = ([x, y]) => Math.abs(x - cx) * 1.5 + Math.abs(y - cy);
+  return options.sort((a, b) => score(a) - score(b));
 }
 
-// Create and register an instructor King, optionally increasing its HP further.
+// Try the anchor, its immediate neighbors, and then the closest available map tile.
+function enemyPodTile(anchor, useBase = false) {
+  const clear = (x, y) => {
+    if (!mapInBounds(x, y) || terrainBlocked(tile(x, y)) || tile(x, y) === 'B' || at(x, y)) return false;
+    const site = siteAt(x, y);
+    return !site || (useBase && site.kind === 'fortress' && x === anchor.x && y === anchor.y);
+  };
+  const offsets = [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [-1, 1], [1, -1], [1, 1]];
+  for (const [dx, dy] of offsets) {
+    const x = anchor.x + dx, y = anchor.y + dy;
+    if (clear(x, y)) return [x, y];
+  }
+  let best = null, steps = Infinity;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const d = distance({ x, y }, anchor);
+      if (d < steps && clear(x, y)) { best = [x, y]; steps = d; }
+    }
+  }
+  return best;
+}
+
+function spawnEnemyAt(type, name, point) {
+  if (!point || at(point[0], point[1])) return null;
+  const unit = makeEnemy(type, name, point[0], point[1]);
+  units.push(unit);
+  return unit;
+}
+
+// Preserve the stronger Blade King and keep the centered King as the primary target.
 function spawnKing(point, scale = 0) {
-  let types = Object.keys(cfg.units).filter(t => t !== 'healer'),
-    instructor = pickInstructor(),
-    type = types[(level + scale + 1) % types.length],
-    p = point || enemySpawnPoints()[0],
-    king = makeEnemy(type, instructor.name, p[0], p[1], true, instructor);
+  if (!point) return null;
+  const types = Object.keys(cfg.units).filter(t => t !== 'healer');
+  const instructor = pickInstructor(), type = types[(level + scale + 1) % types.length];
+  const king = makeEnemy(type, instructor.name, point[0], point[1], true, instructor);
   if (scale) {
     king.hp = Math.ceil(king.hp * (1 + .35 * scale));
     king.maxHp = king.hp;
@@ -234,68 +279,74 @@ function spawnKing(point, scale = 0) {
   return king;
 }
 
-// Advance the wave counter and spawn reinforcements on available tiles near enemy fortresses.
+// Open Strategy with eight foes split into three pods. Later waves retain their prior counts.
 function spawnStrategyWave() {
-  let points = mapSites().filter(s => s.kind === 'fortress').map(s => [s.x, s.y]);
-  if (!points.length)
-    points = [[13, 2], [13, 8]];
-  let types = Object.keys(cfg.units).filter(t => t !== 'healer'),
-    wave = ++blockState.waves,
-    count = 3 + wave;
+  const anchors = enemyGroupAnchors();
+  const forts = mapSites().filter(s => s.kind === 'fortress');
+  const fallback = W === 15 ? [{ x: 13, y: 2 }, { x: 13, y: 8 }] : [anchors.northBase, anchors.southBase];
+  const bases = forts.length ? forts : fallback;
+  const types = Object.keys(cfg.units).filter(t => t !== 'healer');
+  const wave = ++blockState.waves, count = wave === 1 ? 8 : 3 + wave;
   for (let i = 0; i < count; i++) {
-    let p = points[i % points.length],
-      spots = [[p[0] - 1, p[1]], [p[0] - 2, p[1]], [p[0] - 1, p[1] + 1], [p[0] - 1, p[1] - 1]];
-    let target = spots.find(q => mapCellIsFree(q[0], q[1]));
-    if (target)
-      spawnEnemyAt(types[(i + wave) % types.length], 'Wave ' + wave + ' Enemy ' + (i + 1), target);
+    const anchor = wave === 1 && i >= 5 ? anchors.patrol : bases[i % bases.length];
+    spawnEnemyAt(types[(i + wave) % types.length], 'Wave ' + wave + ' Enemy ' + (i + 1), enemyPodTile(anchor, true));
   }
-  log('<b>Strategy Wave ' + wave + ' / ' + activeBlock().waves + '</b> enters from the enemy fortresses.');
+  log('<b>Strategy Wave ' + wave + ' / ' + activeBlock().waves + '</b> '
+    + (wave === 1 ? 'deploys from the fortresses and forward patrol.' : 'enters from the enemy fortresses.'));
 }
 
-// Assemble and deploy the red force and Kings according to the block's scenario rules.
+// Create non-King troops. Old configurations with lower totals still respect the new floor.
+function buildEnemyForce(kingCount) {
+  if (activeBlock().id === 'tactics') {
+    return ['warrior', 'heavyInfantry', 'knight', 'archer', 'healer', 'warrior', 'heavyInfantry', 'knight', 'archer'];
+  }
+  const types = Object.keys(cfg.units).filter(t => t !== 'healer');
+  const d = enemyDifficulty(), h = cfg.game.enemyHealers || {};
+  const floor = Math.max(0, 8 - kingCount);
+  const whole = (value, fallback) => Number.isFinite(Number(value)) && value != null
+    ? Math.floor(Number(value)) : fallback;
+  const base = Math.max(floor, whole(d.baseEnemyCount, 7));
+  const cap = clamp(whole(d.maxEnemyCount, 8), floor, 30);
+  const extra = Math.max(0, whole(d.extraEnemiesPerTier, 1));
+  const count = Math.min(cap, base + difficultyTier() * extra);
+  const lowHealers = clamp(whole(h.minPerLevel, 0), 0, count);
+  const highHealers = clamp(whole(h.maxPerLevel, 2), lowHealers, count);
+  const healers = rint(lowHealers, highHealers);
+  const healerSlots = new Set(shuffle([...Array(count).keys()]).slice(0, healers));
+  return Array.from({ length: count }, (_, i) => healerSlots.has(i) ? 'healer' : types[(i + level) % types.length]);
+}
+
+// Split the opening force: a guarded King, a base pod five squares away, and a forward patrol.
 function spawnEnemies() {
-  let allTypes = Object.keys(cfg.units),
-    combatTypes = allTypes.filter(t => t !== 'healer'),
-    points = enemySpawnPoints(),
-    names = cfg.roster.enemyNames || ['Enemy'],
-    block = activeBlock(),
-    current = currentBlock();
-  if (block.id === 'strategy' && !isGauntletBlock()) {
+  const block = activeBlock(), gauntlet = isGauntletBlock();
+  if (block.id === 'strategy' && !gauntlet) {
     spawnStrategyWave();
     return;
   }
-  let force = [];
-  if (block.id === 'tactics')
-    force = [
-      'warrior',
-      'heavyInfantry',
-      'knight',
-      'archer',
-      'healer',
-      'warrior',
-      'heavyInfantry',
-      'knight',
-      'archer'
-    ];
-  else {
-    let d = enemyDifficulty(),
-      count = Math.min(Number(d.maxEnemyCount || 8), Number(d.baseEnemyCount
-        || 4) + difficultyTier() * Number(d.extraEnemiesPerTier || 1)),
-      h = cfg.game.enemyHealers || {},
-      healerCount = Math.min(count, Math.max(0, rint(Number(h.minPerLevel || 0), Number(h.maxPerLevel ?? 2)))),
-      healerSlots = new Set(shuffle([...Array(count).keys()]).slice(0, healerCount));
-    for (let i = 0; i < count; i++)
-      force.push(healerSlots.has(i) ? 'healer' : combatTypes[(i + level) % combatTypes.length]);
+  const anchors = enemyGroupAnchors(), kingCount = gauntlet ? 3 : 1;
+  const troops = buildEnemyForce(kingCount), names = cfg.roster.enemyNames || ['Enemy'];
+  const boost = block.id === 'blade' ? 2 : 0;
+  const king = spawnKing(enemyPodTile(anchors.king), boost);
+  const garrison = mapSites().filter(s => s.kind === 'fortress')
+    .sort((a, b) => distance(a, anchors.northBase) - distance(b, anchors.northBase))[0] || anchors.northBase;
+  let serial = 0;
+  const deploy = (count, point, atBase = false) => {
+    for (let i = 0; i < count && troops.length; i++) {
+      const type = troops.shift();
+      serial++;
+      const name = type === 'healer' ? 'Crimson Healer' : pick(names) || 'Enemy';
+      spawnEnemyAt(type, name + ' ' + serial, enemyPodTile(point, atBase));
+    }
+  };
+  deploy(2, king || anchors.king);
+  deploy(Math.min(rint(2, 3), troops.length - 1), garrison, true);
+  if (gauntlet) {
+    spawnKing(enemyPodTile(anchors.southBase), boost);
+    spawnKing(enemyPodTile(anchors.reserve), boost);
   }
-  force.forEach((t, i) => spawnEnemyAt(t, t === 'healer' ? 'Crimson Healer ' + (i + 1)
-    : pick(names) + ' ' + (i + 1), points[i]));
-  let kingCount = current.id === 'gauntlet' ? 3 : 1;
-  for (let i = 0; i < kingCount; i++) {
-    let p = points[force.length + i] || (mapLayout?.terrainStyle === 'ridges' ? [14, 2 + i * 2]
-      : [12 - i, 2 + i * 2]);
-    spawnKing(p, block.id === 'blade' ? 2 : 0);
-  }
-  log('Enemy force: ' + force.length + ' units' + (current.id === 'gauntlet' ? ' and 3 Kings' : '') + '.');
+  deploy(Math.min(3, troops.length), anchors.patrol);
+  deploy(troops.length, anchors.reserve);
+  log('Enemy force: <b>' + alive('red').length + '</b> across the royal guard, base, and forward positions.');
 }
 
 // Draw a defeat quote from configured messages or instructor dialogue.
@@ -314,7 +365,10 @@ function finishBlock(k = null) {
   for (let king of blockState.defeatedKings || [])
     log('<b>King ' + escapeHtml(king.name) + ':</b> ' + escapeHtml(king.message));
   // Wait briefly so the final hit can animate before the victory banner appears.
-  setTimeout(() => showLevelClear(k), 250);
+  const clearedBlock = blockState;
+  setTimeout(() => {
+    if (blockState === clearedBlock && locked) showLevelClear(k);
+  }, 250);
 }
 
 // Apply the scheduled block's win condition for Kings, waves, VIP survival, or capture.

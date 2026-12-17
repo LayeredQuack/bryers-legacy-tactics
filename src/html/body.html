@@ -8,57 +8,187 @@
         <div id="phase">Loading campaign…</div>
         <div class="settingsWrap"><button id="settingsButton" class="gearButton" type="button"
             aria-label="Open settings" aria-expanded="false" data-action="settings-toggle">⚙</button>
-          <div id="settingsMenu" class="settingsMenu" role="menu" aria-label="Game settings">
-            <div class="settingsTitle">Settings</div><button type="button" role="menuitem"
-              data-action="settings-save">Save Game</button><button type="button" role="menuitem"
-              data-action="settings-load">Load Game</button><button type="button" role="menuitem"
-              data-action="settings-config">Load Config File</button><button type="button" role="menuitem"
-              data-action="settings-reset-panes">Reset Pane Order</button>
+          <div id="settingsMenu" class="settingsMenu" role="region" aria-label="Game settings">
+            <div class="settingsTitle">Settings</div>
+            <button type="button" data-action="settings-save-as">Save As…</button>
+            <button type="button" data-action="settings-load-file">Load Save File…</button>
+            <button type="button" data-action="settings-download-save">Download Save Copy</button>
+            <button type="button" data-action="settings-load-browser">Load Browser Save (Legacy)</button>
+            <button type="button" data-action="settings-config">Load Config File</button>
+            <details class="viewport-settings">
+              <summary>Battlefield Size</summary>
+              <div class="viewport-inputs">
+                <label for="viewWidth">Width (px)</label>
+                <input id="viewWidth" type="number" min="240" max="2600" step="1" placeholder="Auto"
+                  aria-describedby="viewSizeHelp">
+                <label for="viewHeight">Height (px)</label>
+                <input id="viewHeight" type="number" min="260" max="1800" step="1" placeholder="Auto"
+                  aria-describedby="viewSizeHelp">
+              </div>
+              <label class="viewport-slider-label" for="viewHeightSlider">Adjust height live</label>
+              <input id="viewHeightSlider" class="viewport-slider" type="range" min="260" max="1800" step="1"
+                value="600" aria-describedby="viewSizeHelp viewSizeReadout">
+              <output id="viewSizeReadout" for="viewWidth viewHeight viewHeightSlider">Automatic size</output>
+              <p id="viewSizeHelp">Leave a field blank for Auto. Width fits the space next to the sidebar.</p>
+              <button type="button" data-action="settings-reset-view">Reset Battlefield Size</button>
+            </details>
           </div>
         </div>
       </div>
     </header>
+    <p class="layout-hint">Scroll the workspace right for Selected Unit and Controls on narrow screens.</p>
     <main>
-      <section class="boardWrap">
-        <div class="mapStage"><canvas id="board" width="900" height="660" aria-label="Tactical battlefield"></canvas>
-          <div class="banner" id="banner">
-            <div id="bannerBody"></div>
-          </div>
-          <div id="tradePanel" class="tradePanel" hidden aria-live="polite">
-            <h3>Trade Items</h3>
-            <p id="tradeHint" class="contextHint">Move an item between adjacent allies. Moving an item spends this
-              unit's action.</p>
-            <label for="tradeTarget">Adjacent ally</label><select id="tradeTarget"></select>
-            <div class="tradeColumns">
-              <div><label for="tradeFrom">Current unit bag</label><select id="tradeFrom"></select></div>
-              <div><label for="tradeTo">Ally bag</label><select id="tradeTo"></select></div>
+      <div class="battle-layout">
+        <nav class="info-rail" aria-label="Battlefield information">
+          <button id="trigger-minimap" class="rail-button" type="button" data-action="info-toggle"
+            data-panel-key="minimap" aria-label="Mini Map" title="Mini Map" aria-expanded="false"
+            aria-controls="popover-minimap">
+            <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.65"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M3 5.5 9 3l6 2.5L21 3v15.5L15 21l-6-2.5L3 21z" />
+              <path d="M9 3v15.5m6-13v15.5" />
+            </svg>
+            <span aria-hidden="true">Map</span>
+          </button>
+          <button id="trigger-orders" class="rail-button" type="button" data-action="info-toggle"
+            data-panel-key="orders" aria-label="Orders" title="Orders" aria-expanded="false"
+            aria-controls="popover-orders">
+            <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.65"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M12 4H5a2 2 0 0 0-2 2v2h3v12a1 1 0 0 0 1 1h11a2 2 0 0 0 2-2v-2H8m2-4h4m-4-3h2" />
+              <path d="M13 15c2-6 4-10 9-12 0 4-2 8-5 9l-2 1m-2 2-2 2" />
+            </svg>
+            <span aria-hidden="true">Orders</span>
+          </button>
+          <button id="trigger-run" class="rail-button" type="button" data-action="info-toggle" data-panel-key="run"
+            aria-label="Run Status" title="Run Status" aria-expanded="false" aria-controls="popover-run">
+            <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.65"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <circle cx="11" cy="13" r="8.5" />
+              <circle cx="11" cy="13" r="5.5" />
+              <circle cx="11" cy="13" r="2.5" />
+              <path d="m11 13 9-9m-4 4 .5-3.5L20 1l-.5 3.5L23 4l-3.5 3.5z" />
+            </svg>
+            <span aria-hidden="true">Status</span>
+          </button>
+          <button id="trigger-battlefield" class="rail-button" type="button" data-action="info-toggle"
+            data-panel-key="battlefield" aria-label="Battlefield" title="Battlefield" aria-expanded="false"
+            aria-controls="popover-battlefield">
+            <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.65"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v6m-1 0h3" />
+              <circle cx="12" cy="7.5" r=".75" fill="currentColor" stroke="none" />
+            </svg>
+            <span aria-hidden="true">Info</span>
+          </button>
+        </nav>
+        <section class="boardWrap" aria-label="Battle map">
+          <div class="mapStage">
+            <div id="boardViewport" tabindex="0" role="region" aria-label="Scrollable battlefield"><canvas id="board"
+                width="1800" height="1440" aria-label="Tactical battlefield"></canvas></div>
+            <div class="banner" id="banner">
+              <div id="bannerBody"></div>
             </div>
-            <div class="tradeButtons"><button type="button" data-action="trade-give">Give →</button><button
-                type="button" data-action="trade-take">← Take</button></div>
-            <div class="tradeButtons"><button type="button" data-action="trade-done">Done</button><button type="button"
-                data-action="trade-cancel">Cancel</button></div>
+            <div id="tradePanel" class="tradePanel" hidden aria-live="polite">
+              <h3>Trade Items</h3>
+              <p id="tradeHint" class="contextHint">Move an item between adjacent allies. Moving an item spends this
+                unit's action.</p>
+              <label for="tradeTarget">Adjacent ally</label><select id="tradeTarget"></select>
+              <div class="tradeColumns">
+                <div><label for="tradeFrom">Current unit bag</label><select id="tradeFrom"></select></div>
+                <div><label for="tradeTo">Ally bag</label><select id="tradeTo"></select></div>
+              </div>
+              <div class="tradeButtons"><button type="button" data-action="trade-give">Give →</button><button
+                  type="button" data-action="trade-take">← Take</button></div>
+              <div class="tradeButtons"><button type="button" data-action="trade-done">Done</button><button
+                  type="button" data-action="trade-cancel">Cancel</button></div>
+            </div>
           </div>
-        </div>
-        <div id="shopPanel" class="tradePanel shopPanel" hidden aria-live="polite">
-          <h3 id="shopTitle">Shop</h3>
-          <p id="shopHint" class="contextHint"></p>
-          <div id="shopStock"></div>
-          <div class="tradeButtons"><button type="button" data-action="shop-close">Done</button><button type="button"
-              data-action="shop-close">Close</button></div>
-        </div>
-        <div class="boardControls" aria-label="Turn controls"><button id="nextUnit" type="button"
-            data-action="next-unit">Next Unit</button><button id="unselectUnit" type="button"
-            data-action="unselect">Unselect</button><button id="endTurn" type="button" data-action="end-phase">End
-            Player Phase</button></div>
-      </section>
-      <aside class="side" id="sidePanes">
-        <section class="card pane" data-pane="selected" draggable="true">
-          <div class="paneHeader"><span class="dragHandle" title="Drag to reorder" aria-hidden="true">⠿</span>
-            <h2>Selected Unit</h2>
-            <div class="paneButtons"><button type="button" class="paneMove" aria-label="Move Selected Unit pane up"
-                data-action="pane-move" data-direction="-1">↑</button><button type="button" class="paneMove"
-                aria-label="Move Selected Unit pane down" data-action="pane-move" data-direction="1">↓</button></div>
+          <div id="shopPanel" class="tradePanel shopPanel" hidden aria-live="polite">
+            <h3 id="shopTitle">Shop</h3>
+            <p id="shopHint" class="contextHint"></p>
+            <div id="shopStock"></div>
+            <div class="tradeButtons"><button type="button" data-action="shop-close">Done</button><button type="button"
+                data-action="shop-close">Close</button></div>
           </div>
+        </section>
+        <section id="popover-minimap" class="card info-popover minimap-popover" aria-labelledby="title-minimap" hidden>
+          <div class="popover-heading">
+            <h2 id="title-minimap">Mini Map</h2><span id="miniMapSize" class="minimap-size">30 × 24</span>
+            <button id="close-minimap" class="popover-close" type="button" data-action="info-close"
+              data-panel-key="minimap" aria-label="Close Mini Map" title="Close Mini Map">×</button>
+          </div>
+          <div class="popover-body">
+            <div class="minimap-frame"><canvas id="miniMap" width="360" height="288" role="img"
+                aria-label="Battlefield minimap" aria-describedby="miniMapLegend">Overview of terrain, sites, and living
+                units.</canvas></div>
+            <ul id="miniMapLegend" class="minimap-legend" aria-label="Mini Map legend">
+              <li><span data-mini-key="blue" class="minimap-key unit" aria-hidden="true"></span>Azure unit</li>
+              <li><span data-mini-key="red" class="minimap-key unit" aria-hidden="true"></span>Crimson unit</li>
+              <li><span data-mini-key="F" class="minimap-key" aria-hidden="true"></span>Trees</li>
+              <li><span data-mini-key="M" class="minimap-key" aria-hidden="true"></span>Mountain</li>
+              <li><span data-mini-key="W" class="minimap-key water" aria-hidden="true"></span>Water</li>
+              <li><span data-mini-key="B" class="minimap-key" aria-hidden="true"></span>Bridge</li>
+              <li><span data-mini-key="town" class="minimap-key site" aria-hidden="true"></span>Settlement</li>
+              <li><span data-mini-key="tavern" class="minimap-key site" aria-hidden="true"></span>Tavern</li>
+              <li><span data-mini-key="shop" class="minimap-key site" aria-hidden="true"></span>Shop</li>
+              <li><span data-mini-key="castle" class="minimap-key site" aria-hidden="true"></span>Castle / fort</li>
+              <li><span data-mini-key="ruin" class="minimap-key site" aria-hidden="true"></span>Ruins</li>
+            </ul>
+          </div>
+        </section>
+        <section id="popover-orders" class="card info-popover" aria-labelledby="title-orders" hidden>
+          <div class="popover-heading">
+            <h2 id="title-orders">Orders</h2>
+            <button id="close-orders" class="popover-close" type="button" data-action="info-close"
+              data-panel-key="orders" aria-label="Close Orders" title="Close Orders">×</button>
+          </div>
+          <div class="popover-body">
+            <p class="help">Use the Controls pane to cycle units and end the player phase. Recent actions are listed
+              below.</p>
+            <h3 class="log-title">Combat Log</h3>
+            <div id="log" tabindex="0" role="region" aria-label="Combat log entries"></div>
+          </div>
+        </section>
+        <section id="popover-run" class="card info-popover" aria-labelledby="title-run" hidden>
+          <div class="popover-heading">
+            <h2 id="title-run">Run Status</h2>
+            <button id="close-run" class="popover-close" type="button" data-action="info-close" data-panel-key="run"
+              aria-label="Close Run Status" title="Close Run Status">×</button>
+          </div>
+          <div class="popover-body">
+            <div id="runInfo" class="muted"></div>
+          </div>
+        </section>
+        <section id="popover-battlefield" class="card info-popover" aria-labelledby="title-battlefield" hidden>
+          <div class="popover-heading">
+            <h2 id="title-battlefield">Battlefield</h2>
+            <button id="close-battlefield" class="popover-close" type="button" data-action="info-close"
+              data-panel-key="battlefield" aria-label="Close Battlefield" title="Close Battlefield">×</button>
+          </div>
+          <div class="popover-body">
+            <div class="legend"><span><i class="dot" style="background:#2867bf"></i>Azure company</span><span><i
+                  class="dot" style="background:#be3b42"></i>Crimson enemy</span><span>♛ King: crown + class /
+                weapon</span><span>✚ Healer: restores allies</span><span>🏠 / 🏰 Visit once</span><span>🌲 Forest: −1
+                damage</span><span>🏰 Castle: −2 damage</span><span>🏘 / 🏰 start turn: +15% HP</span><span>🏯
+                Stronghold: capture objective</span><span>⛰ / 🌊 require gear</span></div>
+            <div id="triangleInfo" class="triangleInfo" aria-label="Weapon triangle"></div>
+            <p class="help">Center icon = unit class; lower-right icon = equipped weapon. Click a tile or any unit to
+              inspect it. Right-click a blue unit with an action remaining to choose Attack, Heal, Trade, Visit, or Wait
+              without moving. After moving a blue unit, choose Attack, Trade, Shop, Visit, Undo Move, or Wait. Potions
+              can be used from a unit bag as that unit’s turn action. Trade appears only beside an ally; Visit appears
+              only on an unvisited active settlement. Mountains require climbing boots and protect occupants from melee
+              attacks; unbridged water requires a water-crossing relic. Bridges are passable without gear. Green roofs
+              mark settlements, purple with a tankard marks taverns, and blue with an anvil marks shops. The small
+              square marks a large building’s actual tile. Scroll in Detail or choose Overview to see the whole map.
+              Allies do not block travel routes, but no unit can end on an occupied tile.</p>
+          </div>
+        </section>
+      </div>
+      <aside class="side" id="sidePanes" aria-label="Unit and control panels">
+        <section class="card selected-unit-pane" aria-labelledby="selectedUnitTitle">
+          <h2 id="selectedUnitTitle">Selected Unit</h2>
           <div id="unitInfo" class="muted">Loading roster…</div>
           <div id="actionMenu" class="contextMenu selectedActions" hidden aria-live="polite">
             <h3 id="actionMenuTitle">Unit Actions</h3>
@@ -73,51 +203,35 @@
             <button id="actionWait" type="button" data-action="wait">Wait</button>
           </div>
         </section>
-        <section class="card pane" data-pane="orders" draggable="true">
-          <div class="paneHeader"><span class="dragHandle" title="Drag to reorder" aria-hidden="true">⠿</span>
-            <h2>Orders</h2>
-            <div class="paneButtons"><button type="button" class="paneMove" aria-label="Move Orders pane up"
-                data-action="pane-move" data-direction="-1">↑</button><button type="button" class="paneMove"
-                aria-label="Move Orders pane down" data-action="pane-move" data-direction="1">↓</button></div>
+        <section class="card controls-pane" aria-labelledby="controlsTitle">
+          <h2 id="controlsTitle">Controls</h2>
+          <div class="quick-controls" aria-label="Map and turn shortcuts">
+            <button id="nextUnit" type="button" data-action="next-unit" aria-keyshortcuts="N"><span
+                id="nextUnitLabel">Next Unit</span><span class="key-caps"
+                aria-hidden="true"><kbd>N</kbd></span></button>
+            <button id="unselectUnit" type="button" data-action="unselect"
+              aria-keyshortcuts="U"><span>Unselect</span><span class="key-caps"
+                aria-hidden="true"><kbd>U</kbd></span></button>
+            <button id="mapDetail" type="button" data-action="map-detail" aria-keyshortcuts="D"
+              aria-pressed="true"><span>Detail</span><span class="key-caps"
+                aria-hidden="true"><kbd>D</kbd></span></button>
+            <button id="mapOverview" type="button" data-action="map-overview" aria-keyshortcuts="O"
+              aria-pressed="false"><span>Overview</span><span class="key-caps"
+                aria-hidden="true"><kbd>O</kbd></span></button>
+            <button id="endTurn" type="button" data-action="end-phase" aria-keyshortcuts="Shift+E"><span>End Player
+                Phase</span><span class="key-caps" aria-hidden="true"><kbd>Shift</kbd><span
+                  class="key-join">+</span><kbd>E</kbd></span></button>
           </div>
-          <p class="help">Use the controls below the board to choose your next unspent unit or finish the player phase.
-            Drag panes by their handles to reorganize this side panel.</p>
-          <h2 style="margin-top:12px">Combat Log</h2>
-          <div id="log"></div>
-        </section>
-        <section class="card pane" data-pane="run" draggable="true">
-          <div class="paneHeader"><span class="dragHandle" title="Drag to reorder" aria-hidden="true">⠿</span>
-            <h2>Run Status</h2>
-            <div class="paneButtons"><button type="button" class="paneMove" aria-label="Move Run Status pane up"
-                data-action="pane-move" data-direction="-1">↑</button><button type="button" class="paneMove"
-                aria-label="Move Run Status pane down" data-action="pane-move" data-direction="1">↓</button></div>
-          </div>
-          <div id="runInfo" class="muted"></div>
-        </section>
-        <section class="card pane" data-pane="battlefield" draggable="true">
-          <div class="paneHeader"><span class="dragHandle" title="Drag to reorder" aria-hidden="true">⠿</span>
-            <h2>Battlefield</h2>
-            <div class="paneButtons"><button type="button" class="paneMove" aria-label="Move Battlefield pane up"
-                data-action="pane-move" data-direction="-1">↑</button><button type="button" class="paneMove"
-                aria-label="Move Battlefield pane down" data-action="pane-move" data-direction="1">↓</button></div>
-          </div>
-          <div class="legend"><span><i class="dot" style="background:#2867bf"></i>Azure company</span><span><i
-                class="dot" style="background:#be3b42"></i>Crimson enemy</span><span>♛ King: crown + class /
-              weapon</span><span>✚ Healer: restores allies</span><span>🏠 / 🏰 Visit once</span><span>🌲 Forest: −1
-              damage</span><span>🏰 Castle: −2 damage</span><span>🏘 / 🏰 start turn: +15% HP</span><span>🏯 Stronghold:
-              capture objective</span><span>⛰ / 🌊 require gear</span></div>
-          <div id="triangleInfo" class="triangleInfo" aria-label="Weapon triangle"></div>
-          <p class="help">Center icon = unit class; lower-right icon = equipped weapon. Click a tile or any unit to
-            inspect it. Right-click a blue unit with an action remaining to choose Attack, Heal, Trade, Visit, or Wait
-            without moving. After moving a blue unit, choose Attack, Trade, Shop, Visit, Undo Move, or Wait. Potions can
-            be used from a unit bag as that unit’s turn action. Trade appears only beside an ally; Visit appears only on
-            an unvisited active settlement. Mountains require climbing boots and protect occupants from melee attacks;
-            unbridged water requires a water-crossing relic. Bridges are passable without gear. Allies do not block
-            travel routes, but no unit can end on an occupied tile.</p>
+          <ol class="control-guide">
+            <li><strong>Select:</strong> Click a blue unit. Click an enemy or empty tile to inspect it.</li>
+            <li><strong>Move:</strong> Click a highlighted tile, then choose an action in Selected Unit.</li>
+            <li><strong>Act in place:</strong> Right-click a ready blue unit. <kbd>Esc</kbd> closes a popover.</li>
+          </ol>
         </section>
       </aside>
     </main>
     <!-- Shared by the Settings menu and startup configuration loader. Keep this input in the document. -->
+    <input id="campaignSaveFile" type="file" accept=".json,application/json" hidden aria-hidden="true">
     <input id="configFile" type="file" accept=".json,application/json" hidden aria-hidden="true">
     <footer>Original standalone tactical fantasy campaign. It loads bltConfigs.json automatically when served together;
       direct file opening can use the embedded matching roster or the Load Config File button.</footer>

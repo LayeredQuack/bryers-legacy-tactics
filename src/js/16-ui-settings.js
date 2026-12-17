@@ -1,4 +1,4 @@
-/* Phase 3, Step 12: Settings menu, configuration picker, and pane-order preferences. */
+/* Settings menu, configuration picker, and non-modal battlefield information popovers. */
 
 // Toggle the menu and keep its accessibility expansion state in sync.
 function toggleSettings() {
@@ -18,70 +18,102 @@ function closeSettings() {
     button.setAttribute('aria-expanded', 'false');
   }
 }
-const DEFAULT_PANE_ORDER = ['selected', 'orders', 'run', 'battlefield'],
-  PANE_STORAGE_KEY = 'azureTacticsPaneOrderV3';
+const INFO_POPOVERS = Object.freeze({
+  minimap: { trigger: 'trigger-minimap', panel: 'popover-minimap', close: 'close-minimap' },
+  orders: { trigger: 'trigger-orders', panel: 'popover-orders', close: 'close-orders' },
+  run: { trigger: 'trigger-run', panel: 'popover-run', close: 'close-run' },
+  battlefield: { trigger: 'trigger-battlefield', panel: 'popover-battlefield', close: 'close-battlefield' }
+});
+let openInfoKey = null;
 
-// Return the sidebar panes in their current document order.
-function paneNodes() {
-  return [...document.querySelectorAll('#sidePanes .pane')];
+// Close the active panel and restore focus to its toolbar button unless switching panels.
+function closeInfoPopover(restoreFocus = true) {
+  if (!openInfoKey) return false;
+  const { trigger, panel } = INFO_POPOVERS[openInfoKey];
+  const opener = document.getElementById(trigger);
+  document.getElementById(panel).hidden = true;
+  opener.setAttribute('aria-expanded', 'false');
+  openInfoKey = null;
+  if (restoreFocus) opener.focus({ preventScroll: true });
+  return true;
 }
 
-// Save the current pane order in browser storage, tolerating storage failures.
-function savePaneOrder() {
-  try {
-    localStorage.setItem(PANE_STORAGE_KEY, JSON.stringify(paneNodes().map(p => p.dataset.pane)));
-  } catch (e) {}
-}
-
-// Reorder known panes, then append any omitted panes in their default order.
-function applyPaneOrder(order) {
-  let host = document.getElementById('sidePanes'),
-    byId = Object.fromEntries(paneNodes().map(p => [p.dataset.pane, p]));
-  for (let id of order || []) {
-    if (byId[id])
-      host.appendChild(byId[id]);
-  }
-  for (let id of DEFAULT_PANE_ORDER) {
-    if (byId[id] && !order?.includes(id))
-      host.appendChild(byId[id]);
-  }
-}
-
-// Move a pane one position in the chosen direction and save the new order.
-function movePane(id, direction) {
-  let panes = paneNodes(),
-    index = panes.findIndex(p => p.dataset.pane === id),
-    destination = index + direction;
-  if (index < 0 || destination < 0 || destination >= panes.length) return;
-  let host = document.getElementById('sidePanes');
-  if (direction < 0)
-    host.insertBefore(panes[index], panes[destination]);
-  else
-    host.insertBefore(panes[destination], panes[index]);
-  savePaneOrder();
-}
-
-// Discard the stored preference and restore the default sidebar order.
-function resetPaneOrder() {
-  try {
-    localStorage.removeItem(PANE_STORAGE_KEY);
-  } catch (e) {}
-  applyPaneOrder(DEFAULT_PANE_ORDER);
-}
-
-// Read the stored sidebar order or fall back to the default if unavailable.
-function restorePaneOrder() {
-  let stored = null;
-  try {
-    stored = JSON.parse(localStorage.getItem(PANE_STORAGE_KEY));
-  } catch (e) {}
-  if (Array.isArray(stored))
-    applyPaneOrder(stored);
-  else
-    applyPaneOrder(DEFAULT_PANE_ORDER);
+// Keep at most one panel open. Selecting its own icon again closes it.
+function toggleInfoPopover(key) {
+  if (!Object.hasOwn(INFO_POPOVERS, key)) return;
+  if (openInfoKey === key) return closeInfoPopover();
+  closeInfoPopover(false);
+  const { trigger, panel, close } = INFO_POPOVERS[key];
+  openInfoKey = key;
+  document.getElementById(panel).hidden = false;
+  document.getElementById(trigger).setAttribute('aria-expanded', 'true');
+  document.getElementById(close).focus({ preventScroll: true });
 }
 
 // Open the browser's file picker for a local game configuration.
 function openConfigPicker() {
   document.getElementById('configFile').click();
+}
+
+
+const VIEWPORT_SIZE_KEY = 'bltBattlefieldViewportSizeV1';
+const VIEWPORT_DIMENSIONS = Object.freeze({ width: [240, 2600], height: [260, 1800] });
+let viewportSize = { width: null, height: null };
+
+// A blank value is Auto. Sanitize local preferences and typed input before applying CSS.
+function viewportDimension(value, axis) {
+  if (value == null || String(value).trim() === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? clamp(Math.round(n), ...VIEWPORT_DIMENSIONS[axis]) : null;
+}
+
+function updateBattlefieldSizeReadout() {
+  const width = boardViewport.offsetWidth || boardViewport.clientWidth;
+  const height = boardViewport.offsetHeight || boardViewport.clientHeight;
+  if (!width || !height) return;
+  document.getElementById('viewSizeReadout').textContent = `${width} × ${height} px visible window`;
+  document.getElementById('viewHeightSlider').value = viewportSize.height ?? viewportDimension(height, 'height');
+}
+
+// Resizing Detail mode keeps the same map point near the center when possible.
+function applyBattlefieldSize(persist = true) {
+  const tileSize = parseFloat(C.style.width) / W;
+  const focus = mapLayout && !boardOverview && tileSize > 0 ? {
+    x: (boardViewport.scrollLeft + boardViewport.clientWidth / 2) / tileSize - .5,
+    y: (boardViewport.scrollTop + boardViewport.clientHeight / 2) / tileSize - .5
+  } : null;
+  for (const [axis, id] of [['width', 'viewWidth'], ['height', 'viewHeight']]) {
+    const value = viewportSize[axis];
+    boardViewport.style[axis] = value == null ? '' : `${value}px`;
+    document.getElementById(id).value = value ?? '';
+  }
+  refreshBattlefieldView();
+  if (focus) centerBattlefield(focus);
+  if (persist) {
+    try { localStorage.setItem(VIEWPORT_SIZE_KEY, JSON.stringify(viewportSize)); } catch (e) { }
+  }
+}
+
+function setBattlefieldDimension(axis, value, persist = true) {
+  viewportSize[axis] = viewportDimension(value, axis);
+  applyBattlefieldSize(persist);
+}
+
+function resetBattlefieldSize() {
+  viewportSize = { width: null, height: null };
+  applyBattlefieldSize();
+}
+
+function initBattlefieldSize() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIEWPORT_SIZE_KEY));
+    viewportSize = {
+      width: viewportDimension(saved?.width, 'width'),
+      height: viewportDimension(saved?.height, 'height')
+    };
+  } catch (e) { }
+  applyBattlefieldSize(false);
+  const heightSlider = document.getElementById('viewHeightSlider');
+  heightSlider.addEventListener('input', event => setBattlefieldDimension('height', event.target.value, false));
+  heightSlider.addEventListener('change', event => setBattlefieldDimension('height', event.target.value));
 }

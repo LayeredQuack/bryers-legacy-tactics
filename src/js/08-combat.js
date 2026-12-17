@@ -206,6 +206,7 @@ async function endPlayerTurn() {
   selected = null;
   reachable = [];
   playerPhase = false;
+  const enemyTurnBlock = blockState;
   blockState.turns++;
   if (isStrategyBlock() && blockState.waves < Number(activeBlock().waves || 3)
     && blockState.turns % Number(activeBlock().waveInterval || 3) === 0)
@@ -215,6 +216,8 @@ async function endPlayerTurn() {
   log('<b>Enemy Phase</b>');
   healUnitsOnSettlements('red');
   await sleep(350);
+  // A load or restart may replace this block while the old turn is waiting.
+  if (blockState !== enemyTurnBlock || locked) return;
   for (const e of alive('red')) {
     try {
       takeEnemyAction(e);
@@ -225,7 +228,7 @@ async function endPlayerTurn() {
     checkRunEnd();
     draw();
     await sleep(220);
-    if (locked) return;
+    if (blockState !== enemyTurnBlock || locked) return;
   }
   playerPhase = true;
   // Reset movement and action flags for the new player phase.

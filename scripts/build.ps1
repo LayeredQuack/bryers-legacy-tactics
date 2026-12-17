@@ -23,6 +23,23 @@ if (-not $Manifest.Contains($Expected)) {
 $SpriteBase64 = [System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($Sprite))
 $EmbeddedManifest = $Manifest.Replace($Expected, "globalThis.BLT.spriteSheetUrl = 'data:image/png;base64,$SpriteBase64';")
 
+$BiomeNames = @('field', 'snow', 'plains', 'desert')
+$BiomeManifest = [System.IO.File]::ReadAllText((Join-Path $Src 'assets/biome-manifest.js'))
+$EmbeddedBiomeManifest = $BiomeManifest
+foreach ($Biome in $BiomeNames) {
+  $Relative = "assets/biomes/$Biome.png"
+  $Sheet = Join-Path $Src $Relative
+  if (-not ([System.IO.File]::Exists($Sheet)) -or (Get-Item -LiteralPath $Sheet).Length -eq 0) {
+    throw "Missing or empty biome sheet: $Sheet"
+  }
+  $Expected = "biomeUrls.$Biome = '$Relative';"
+  if (-not $EmbeddedBiomeManifest.Contains($Expected)) {
+    throw "Expected biome URL assignment not found: $Expected"
+  }
+  $Encoded = [System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($Sheet))
+  $EmbeddedBiomeManifest = $EmbeddedBiomeManifest.Replace($Expected, "biomeUrls.$Biome = 'data:image/png;base64,$Encoded';")
+}
+
 New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
@@ -72,6 +89,8 @@ $AfterManifest = @(
   "`n",
   [System.IO.File]::ReadAllText((Join-Path $Src 'js/17-input.js')),
   "`n",
+  [System.IO.File]::ReadAllText((Join-Path $Src 'js/18-ui-minimap.js')),
+  "`n",
   [System.IO.File]::ReadAllText((Join-Path $Src 'js/game.js')),
   '</script>',
   [System.IO.File]::ReadAllText((Join-Path $Src 'html/foot.html'))
@@ -86,15 +105,20 @@ function Write-GameHtml {
 }
 
 if (-not $Standalone) {
-  Write-GameHtml 'bryersLegacyTactics.html' $Manifest
+  Write-GameHtml 'bryersLegacyTactics.html' ($Manifest + "`n" + $BiomeManifest)
   Copy-Item -LiteralPath (Join-Path $Src 'data/bltConfigs.json') -Destination (Join-Path $Dist 'bltConfigs.json') -Force
   $SpriteDir = Join-Path $Dist 'assets/sprites'
   New-Item -ItemType Directory -Force -Path $SpriteDir | Out-Null
   Copy-Item -LiteralPath $Sprite -Destination (Join-Path $Dist $SpriteRelative) -Force
+  New-Item -ItemType Directory -Force -Path (Join-Path $Dist 'assets/biomes') | Out-Null
+  foreach ($Biome in $BiomeNames) {
+    $Relative = "assets/biomes/$Biome.png"
+    Copy-Item -LiteralPath (Join-Path $Src $Relative) -Destination (Join-Path $Dist $Relative) -Force
+  }
   $RegularPath = Join-Path $Dist 'bryersLegacyTactics.html'
   Write-Host "Regular build complete: $RegularPath"
 }
 
-Write-GameHtml 'bryersLegacyTactics.standalone.html' $EmbeddedManifest
+Write-GameHtml 'bryersLegacyTactics.standalone.html' ($EmbeddedManifest + "`n" + $EmbeddedBiomeManifest)
 $StandalonePath = Join-Path $Dist 'bryersLegacyTactics.standalone.html'
 Write-Host "Standalone build complete: $StandalonePath"

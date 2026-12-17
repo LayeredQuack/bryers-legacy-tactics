@@ -42,6 +42,26 @@ sprite_base64="$(base64 < "$SPRITE" | tr -d '\r\n')"
 replacement="globalThis.BLT.spriteSheetUrl = 'data:image/png;base64,$sprite_base64';"
 embedded_manifest="${manifest_text/"$expected"/"$replacement"}"
 
+BIOME_MANIFEST="$SRC/assets/biome-manifest.js"
+biome_names=(field snow plains desert)
+biome_manifest_text="$(cat "$BIOME_MANIFEST")"
+for biome in "${biome_names[@]}"; do
+  relative="assets/biomes/$biome.png"
+  sheet="$SRC/$relative"
+  if [[ ! -r "$sheet" || ! -s "$sheet" ]]; then
+    printf 'Missing or empty biome sheet: %s\n' "$sheet" >&2
+    exit 1
+  fi
+  expected="biomeUrls.$biome = '$relative';"
+  if [[ "$biome_manifest_text" != *"$expected"* ]]; then
+    printf 'Expected biome URL assignment not found: %s\n' "$expected" >&2
+    exit 1
+  fi
+  encoded="$(base64 < "$sheet" | tr -d '\r\n')"
+  replacement="biomeUrls.$biome = 'data:image/png;base64,$encoded';"
+  biome_manifest_text="${biome_manifest_text/"$expected"/"$replacement"}"
+done
+
 mkdir -p "$DIST"
 
 # Write one HTML variant from the same source files, in dependency order.
@@ -77,9 +97,9 @@ write_html() {
     cat "$SRC/js/10-save-load.js"
     printf '\n'
     if [[ "$embed" == true ]]; then
-      printf '%s\n' "$embedded_manifest"
+      printf '%s\n' "$embedded_manifest" "$biome_manifest_text"
     else
-      cat "$MANIFEST"
+      cat "$MANIFEST" "$BIOME_MANIFEST"
     fi
     printf '\n'
     cat "$SRC/js/11-render-board.js"
@@ -96,6 +116,8 @@ write_html() {
     printf '\n'
     cat "$SRC/js/17-input.js"
     printf '\n'
+    cat "$SRC/js/18-ui-minimap.js"
+    printf '\n'
     cat "$SRC/js/game.js"
     printf '</script>'
     cat "$SRC/html/foot.html"
@@ -108,7 +130,11 @@ if [[ "$standalone_only" == false ]]; then
   cp "$SRC/data/bltConfigs.json" "$DIST/bltConfigs.json"
   mkdir -p "$DIST/assets/sprites"
   cp "$SPRITE" "$DIST/$SPRITE_REL"
-  printf 'Regular build complete:\n  %s\n  %s\n  %s\n' "$regular" "$DIST/bltConfigs.json" "$DIST/$SPRITE_REL"
+  mkdir -p "$DIST/assets/biomes"
+  for biome in "${biome_names[@]}"; do
+    cp "$SRC/assets/biomes/$biome.png" "$DIST/assets/biomes/$biome.png"
+  done
+  printf 'Regular build complete:\n  %s\n  %s\n  %s\n  %s\n' "$regular" "$DIST/bltConfigs.json" "$DIST/$SPRITE_REL" "$DIST/assets/biomes/"
 fi
 
 standalone="$DIST/bryersLegacyTactics.standalone.html"

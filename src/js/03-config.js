@@ -37,7 +37,7 @@ const DEFAULT_CONFIG = {
     "difficultySystem": "scales-by-eight-block-round",
     "enemyDifficulty": {
       "levelsPerTier": 8,
-      "baseEnemyCount": 4,
+      "baseEnemyCount": 7,
       "extraEnemiesPerTier": 1,
       "maxEnemyCount": 8,
       "hpScalePerTier": 0.18,
@@ -59,8 +59,8 @@ const DEFAULT_CONFIG = {
     },
     "mapGeneration": {
       "enabled": true,
-      "width": 15,
-      "height": 11,
+      "width": 30,
+      "height": 24,
       "forestChance": 0.12,
       "mountainChance": 0.04,
       "waterChance": 0.04,
@@ -90,7 +90,7 @@ const DEFAULT_CONFIG = {
           "id": "navigation",
           "name": "Navigation",
           "theme": "ice",
-          "objective": "Defeat the Instructor King through difficult terrain. Use the bridge if a river divides the map; unbridged water requires a water-crossing relic.",
+          "objective": "Defeat the Instructor King through difficult terrain. Use a bridge if a river divides the map; unbridged water requires a water-crossing relic.",
           "forestChance": 0.24,
           "mountainChance": 0.12,
           "waterChance": 0.16,
@@ -99,7 +99,7 @@ const DEFAULT_CONFIG = {
         {
           "id": "sorcery",
           "name": "Sorcery",
-          "theme": "swamp",
+          "theme": "plains",
           "objective": "Defeat the Instructor King. Special Sorcery rewards are reserved for a later update."
         },
         {
@@ -137,7 +137,7 @@ const DEFAULT_CONFIG = {
         {
           "id": "gauntlet",
           "name": "The Gauntlet",
-          "theme": "swamp",
+          "theme": "plains",
           "objective": "A harder random trial. Defeat all three Kings to clear the block.",
           "gauntlet": true,
           "kings": 3
@@ -307,24 +307,37 @@ const DEFAULT_CONFIG = {
   },
   "map": {
     "terrain": [
-      "GGGGGGGGGGGGGGG",
-      "GGGFFGGGGGFFGGG",
-      "GGGGGGMGGGGGGGG",
-      "GGFGGGGGGFFGGGG",
-      "GGGGWWGGGGGGGGG",
-      "GFFGWWGGGFFGGGG",
-      "GGGGGGGGGGGGGGG",
-      "GGGFFGGGGMGGGGG",
-      "GGGGGGGGGFFGGGG",
-      "GGGGGGGGGGGGGGG",
-      "GGGGGGGGGGGGGGG"
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGFFGGGGGFFGGGGGGGGGGG",
+      "GGGGGGGGGGGGGMGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGFGGGGGGFFGGGGGGGGGGGG",
+      "GGGGGGGGGGGWWGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGFFGWWGGGFFGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGFFGGGGMGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGFFGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
     ],
     "sites": [
-      { "id": "azure-keep", "kind": "castle", "name": "Azure Keep", "x": 3, "y": 1 },
-      { "id": "greenfield", "kind": "town", "name": "Greenfield", "x": 5, "y": 7 },
-      { "id": "riverwatch", "kind": "town", "name": "Riverwatch", "x": 7, "y": 3 }
+      { "id": "azure-keep", "kind": "castle", "name": "Azure Keep", "x": 10, "y": 7 },
+      { "id": "greenfield", "kind": "town", "name": "Greenfield", "x": 12, "y": 13 },
+      { "id": "riverwatch", "kind": "town", "name": "Riverwatch", "x": 14, "y": 9 }
     ],
-    "themeSequence": ["field", "ice", "desert", "swamp"],
+    "themeSequence": ["field", "ice", "desert", "plains"],
     "themes": {
       "field": {
         "label": "Field",
@@ -340,7 +353,7 @@ const DEFAULT_CONFIG = {
         }
       },
       "ice": {
-        "label": "Ice",
+        "label": "Snow",
         "description": "Snowfields, frosted woods, ice ridges, and frozen water.",
         "colors": {
           "grassA": "#dceff5",
@@ -376,6 +389,19 @@ const DEFAULT_CONFIG = {
           "water": "#385e66",
           "grid": "rgba(23,57,43,.32)",
           "accent": "#b9cf85"
+        }
+      },
+      "plains": {
+        "label": "Plains",
+        "description": "Rolling dry grass, scattered woodland, stone ridges, and open water.",
+        "colors": {
+          "grassA": "#c8db72",
+          "grassB": "#b9ca68",
+          "forest": "#889343",
+          "mountain": "#9e8357",
+          "water": "#83b1dc",
+          "grid": "rgba(65,65,29,.26)",
+          "accent": "#f4e7a3"
         }
       }
     },

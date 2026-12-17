@@ -44,7 +44,8 @@ function renderTurnControls() {
     unselect = document.getElementById('unselectUnit'),
     end = document.getElementById('endTurn');
   next.disabled = !playerPhase || locked || !available.length;
-  next.textContent = available.length ? 'Next Unit (' + available.length + ')' : 'No Units Ready';
+  document.getElementById('nextUnitLabel').textContent = available.length
+    ? 'Next Unit (' + available.length + ')' : 'No Units Ready';
   if (unselect)
     unselect.disabled = locked || !(selected || actionUnit || healingMode);
   end.disabled = !playerPhase || locked;
@@ -60,12 +61,12 @@ function renderRunStatus() {
     + escapeHtml(currentBlock().name) + ' · Cycle ' + currentBlockCycle()
     + '</b></div><div class="objectivePanel"><strong>Block Goal / Win Condition</strong><span>'
     + escapeHtml(currentBlock().objective
-    || 'Defeat the enemy force.') + '</span></div><div class="stat"><span>Theme</span><b>'
+      || 'Defeat the enemy force.') + '</span></div><div class="stat"><span>Theme</span><b>'
     + escapeHtml(currentTheme().label) + '</b></div><div class="stat"><span>Difficulty Tier</span><b>'
     + (difficultyTier() + 1) + ' (every 2 levels)</b></div><div class="stat"><span>Company alive</span><b>'
     + alive('blue').length + ' / ' + cfg.game.startingPlayerCount
     + '</b></div><div class="stat"><span>Instructor King</span><b>' + (currentKing && !currentKing.dead
-    ? 'Lv ' + currentKing.level : 'Defeated') + '</b></div><div class="stat"><span>Settlements</span><b class="'
+      ? 'Lv ' + currentKing.level : 'Defeated') + '</b></div><div class="stat"><span>Settlements</span><b class="'
     + (ready ? 'ready' : 'used') + '">' + ready + ' active · ' + ruins
     + ' ruins</b></div><div class="stat"><span>Run kills / damage</span><b>' + run.kills + ' / ' + run.damage
     + '</b></div><p class="help">After moving, choose Attack, Trade, Visit, Undo Move, or Wait. Undo returns the unit to where it started; trading an item spends the action.</p>';

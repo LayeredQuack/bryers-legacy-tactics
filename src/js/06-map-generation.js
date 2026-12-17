@@ -6,6 +6,8 @@
 globalThis.BLT.map = globalThis.BLT.map || {};
 globalThis.BLT.map.moduleName = 'map-terrain-generation';
 
+const WORLD_WIDTH = 30, WORLD_HEIGHT = 24;
+
 // Read the current terrain rows or use the configured static map.
 function mapTerrain() {
   return mapLayout && Array.isArray(mapLayout.terrain) ? mapLayout.terrain : cfg.map.terrain;
@@ -35,20 +37,43 @@ function generatedMapSettings() {
   };
 }
 
-// Check that a saved layout has the expected board dimensions and a site list.
+// Recognize the current board and both older sizes without reshaping a saved battle.
 function layoutIsValid(layout) {
-  return !!(layout && Array.isArray(layout.terrain) && layout.terrain.length === H
-    && layout.terrain.every(r => typeof r === 'string' && r.length === W) && Array.isArray(layout.sites));
+  const rows = layout?.terrain;
+  if (!Array.isArray(rows) || !Array.isArray(layout.sites)) return false;
+  const width = rows[0]?.length;
+  const validSize = (width === WORLD_WIDTH && rows.length === WORLD_HEIGHT)
+    || (width === 43 && rows.length === 36) || (width === 15 && rows.length === 11);
+  return validSize && rows.every(row => typeof row === 'string' && row.length === width);
 }
 
-// Create an independent layout from the configured static map.
+// Expand old static templates for new blocks; don't modify the template or an in-progress save.
 function layoutFallback() {
-  return {
-    terrain: (cfg.map.terrain || []).slice(),
-    sites: clone(cfg.map.sites || []),
-    generated: false,
-    level: level
-  };
+  const rows = plainTerrain(), template = cfg.map.terrain || [];
+  const dx = Math.floor((W - (template[0]?.length || W)) / 2);
+  const dy = Math.floor((H - (template.length || H)) / 2);
+  for (let y = Math.max(0, -dy); y < Math.min(template.length, H - dy); y++) {
+    for (let x = Math.max(0, -dx); x < Math.min(template[y]?.length || 0, W - dx); x++) {
+      if ('GFMWB'.includes(template[y][x])) rows[y + dy][x + dx] = template[y][x];
+    }
+  }
+  const sites = clone(cfg.map.sites || []).map(site => ({ ...site, x: site.x + dx, y: site.y + dy }))
+    .filter(site => Number.isInteger(site.x) && Number.isInteger(site.y) && mapInBounds(site.x, site.y));
+  // A custom map can contain a crowded plaza. Clear its terrain and relocate secondary sites.
+  for (const large of sites.filter(site => isLargeSettlement(site.kind))) {
+    for (let y = large.y - 1; y <= large.y + 1; y++) {
+      for (let x = large.x - 1; x <= large.x + 1; x++) {
+        if (mapInBounds(x, y)) rows[y][x] = 'G';
+      }
+    }
+  }
+  for (const site of sites) {
+    if (isLargeSettlement(site.kind) || !sites.some(other => isLargeSettlement(other.kind)
+      && inSettlementPlaza(site.x, site.y, other))) continue;
+    const vacant = chooseMapSite(rows, sites, 1, W - 2);
+    if (vacant) Object.assign(site, vacant);
+  }
+  return { terrain: rows.map(row => row.join('')), sites, generated: false, level };
 }
 
 // Identify terrain an ordinary unit cannot enter; bridges are not blocked.
@@ -76,7 +101,39 @@ function addScenarioSite(kind, name, x, y) {
   return site;
 }
 const mapSteps = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-const westEdge = 4, eastEdge = 10;
+const westEdge = 3, eastEdge = WORLD_WIDTH - 4;
+
+// Large structures need a full clear ring, including corners.
+function isLargeSettlement(kind) {
+  return kind === 'castle' || kind === 'fortress' || kind === 'stronghold';
+}
+
+function inSettlementPlaza(x, y, site) {
+  return Math.abs(site.x - x) <= 1 && Math.abs(site.y - y) <= 1;
+}
+
+// Planned red-side groups share anchors with the map generator and deployment code.
+function enemyGroupAnchors() {
+  const y = Math.floor(H / 2), x = W - 3;
+  return {
+    king: { x, y }, northBase: { x, y: y - 5 }, southBase: { x, y: y + 5 },
+    patrol: { x: Math.floor(W / 2) + 4, y: y + 2 }, reserve: { x: W - 7, y: y + 6 }
+  };
+}
+
+// Fortresses mark bases. Strategy retains two bases; Blade retains its capture site.
+function scenarioStructureSites(blockId) {
+  const { northBase, southBase } = enemyGroupAnchors();
+  const sites = [{ ...northBase, kind: 'fortress', name: 'Eastwatch Fortress' }];
+  if (blockId === 'strategy') sites.push({ ...southBase, kind: 'fortress', name: 'Redgate Fortress' });
+  if (blockId === 'blade') sites.push({ kind: 'stronghold', name: 'Crimson Stronghold', x: W - 5, y: Math.floor(H / 2) });
+  return sites;
+}
+
+// Reserve one clear tile ring around each group's center, not just around the structures.
+function enemyDeploymentClearings() {
+  return Object.values(enemyGroupAnchors()).map(point => ({ ...point, kind: 'fortress' }));
+}
 
 // Check whether coordinates lie inside the battlefield grid.
 function mapInBounds(x, y) {
@@ -94,44 +151,59 @@ function plainTerrain() {
   return Array.from({ length: H }, () => Array(W).fill('G'));
 }
 
-// Carve a continuous north-to-south river and put one bridge on the crossing row.
-function cutRiver(rows, crossing) {
-  // Each bend joins both columns so the water never breaks at a diagonal seam.
-  const bridgeX = rint(7, 9);
-  rows[crossing][bridgeX] = 'B';
+// Keep the main crossing and spread additional bridges into the largest gaps.
+function riverBridgeRows(crossing, count) {
+  const rows = new Set([crossing]);
+  while (rows.size < count) {
+    let farthest = -1, candidates = [];
+    for (let y = 2; y <= H - 3; y++) {
+      if (rows.has(y)) continue;
+      const gap = Math.min(...[...rows].map(row => Math.abs(y - row)));
+      if (gap > farthest) {
+        farthest = gap;
+        candidates = [];
+      }
+      if (gap === farthest) candidates.push(y);
+    }
+    rows.add(pick(candidates));
+  }
+  return rows;
+}
+
+// Carve a continuous north-to-south river. Bridges sit on single-tile, straight reaches.
+function cutRiver(rows, crossing, bridgeRows) {
+  const mid = Math.floor(W / 2);
+  const startX = rint(mid - 1, mid + 2);
+  rows[crossing][startX] = 'B';
   for (const direction of [-1, 1]) {
-    let x = bridgeX;
+    let x = startX;
     for (let y = crossing + direction; y >= 0 && y < H; y += direction) {
-      const next = Math.abs(y - crossing) > 1 && Math.random() < .58
-        ? clamp(x + (Math.random() < .5 ? -1 : 1), 7, 9) : x;
-      rows[y][x] = rows[y][next] = 'W';
+      // Avoid bends next to bridges so the two landings stay open and the deck faces east–west.
+      const straight = bridgeRows.has(y - 1) || bridgeRows.has(y) || bridgeRows.has(y + 1);
+      const next = !straight && Math.random() < .58
+        ? clamp(x + (Math.random() < .5 ? -1 : 1), mid - 1, mid + 2) : x;
+      // A bend fills both columns, rather than breaking at a diagonal seam.
+      rows[y][x] = rows[y][next] = bridgeRows.has(y) ? 'B' : 'W';
       x = next;
     }
   }
 }
 
-// Build a connected mountain spine on one side of the reserved crossing row.
-function raiseRidge(rows, crossing, side, density) {
-  // The valley floor/crossing row never becomes a peak. The ridge bends and
-  // widens in places, but its spine uses joined cells rather than scattered dots.
-  const lo = side < 0 ? 1 : crossing + 2, hi = side < 0 ? crossing - 2 : H - 2;
-  const x0 = westEdge + rint(0, 1), x1 = eastEdge - rint(0, 1);
+// Stamp thick, connected ridge sections that can carry a complete multi-tile silhouette.
+function raiseRidge(rows, crossing, side, density, reserved, start, end) {
+  const lo = side < 0 ? 2 : crossing + 2, hi = side < 0 ? crossing - 3 : H - 4;
+  if (hi < lo) return;
   let y = rint(lo, hi);
-  // Place a peak only on open ground outside the reserved crossing row.
-  const mountain = (x, yy) => {
-    if (rows[yy]?.[x] === 'G' && yy !== crossing)
-      rows[yy][x] = 'M';
+  const add = (x, yy) => {
+    if (!reserved(x, yy) && rows[yy]?.[x] === 'G' && yy !== crossing) rows[yy][x] = 'M';
   };
-  for (let x = x0; x <= x1; x++) {
-    mountain(x, y);
-    if (x > x0 && x < x1 && Math.random() < .56) {
-      const old = y;
-      y = clamp(y + (Math.random() < .5 ? -1 : 1), lo, hi);
-      mountain(x, old);
-      mountain(x, y);
-    }
-    if (Math.random() < .23 + density * .65)
-      mountain(x, y + (Math.random() < .55 ? side : -side));
+  for (let x = start; x <= end; x++) {
+    const prev = y;
+    if (x > start && Math.random() < .28) y = clamp(y + (Math.random() < .5 ? -1 : 1), lo, hi);
+    add(x, y);
+    add(x, y + 1);
+    if (y !== prev) add(x, prev);
+    if (y + 2 < H - 1 && y + 2 !== crossing && Math.random() < .16 + density) add(x, y + 2);
   }
 }
 
@@ -161,20 +233,21 @@ function trimMountainFragments(rows) {
 }
 
 // Add ponds and forests to open ground while preserving the crossing row.
-function decorateLand(rows, crossing, forest, water) {
-  const ponds = water === 0 ? 0 : Math.floor(water * 12) + (Math.random() < water * 3 ? 1 : 0);
+function decorateLand(rows, crossing, forest, water, reserved, river) {
+  const ponds = water === 0 ? 0 : Math.floor(water * 65) + (Math.random() < water * 3 ? 1 : 0);
+  const nearRiver = x => river && Math.abs(x - Math.floor(W / 2)) <= 3;
   for (let n = 0; n < ponds; n++) {
     const x = rint(westEdge + 1, eastEdge - 1), y = rint(1, H - 2);
-    if (y === crossing || rows[y][x] !== 'G') continue;
+    if (y === crossing || nearRiver(x) || reserved(x, y) || rows[y][x] !== 'G') continue;
     for (const [dx, dy] of [[0, 0], pick(mapSteps)]) {
       const nx = x + dx, ny = y + dy;
-      if (ny !== crossing && rows[ny]?.[nx] === 'G')
+      if (ny !== crossing && !nearRiver(nx) && !reserved(nx, ny) && rows[ny]?.[nx] === 'G')
         rows[ny][nx] = 'W';
     }
   }
   for (let y = 1; y < H - 1; y++)
     for (let x = westEdge; x <= eastEdge; x++) {
-      if (y !== crossing && rows[y][x] === 'G' && Math.random() < forest)
+      if (y !== crossing && !reserved(x, y) && rows[y][x] === 'G' && Math.random() < forest)
         rows[y][x] = 'F';
     }
 }
@@ -210,8 +283,8 @@ function chooseMapSite(rows, sites, minX, maxX, preferLandforms = false) {
   const choices = [], valleys = [], foothills = [];
   for (let y = 1; y < H - 1; y++)
     for (let x = minX; x <= maxX; x++) {
-      if (terrainBlocked(rows[y][x]) || rows[y][x] === 'B' || sites.some(site => site.x === x
-        && site.y === y)) continue;
+      if (terrainBlocked(rows[y][x]) || rows[y][x] === 'B' || sites.some(site => (site.x === x && site.y === y)
+        || (isLargeSettlement(site.kind) && inSettlementPlaza(x, y, site)))) continue;
       const cell = { x, y };
       choices.push(cell);
       if (preferLandforms) {
@@ -231,9 +304,10 @@ function chooseMapSite(rows, sites, minX, maxX, preferLandforms = false) {
 function applyBlockMapFeatures() {
   const block = activeBlock(), current = currentBlock();
   if (!mapLayout) return;
+  const structures = scenarioStructureSites(block.id), clearings = enemyDeploymentClearings();
   if (block.id === 'structure')
     while (mapLayout.sites.length < Number(block.settlements || 5)) {
-      const p = chooseMapSite(terrain(), mapLayout.sites, westEdge, eastEdge,
+      const p = chooseMapSite(terrain(), [...mapLayout.sites, ...structures, ...clearings], westEdge, eastEdge,
         Math.random() < mapProbability(generatedMapSettings().foothillSettlementChance, .55));
       if (!p) break;
       const site = addScenarioSite('town',
@@ -242,12 +316,27 @@ function applyBlockMapFeatures() {
       if (landform)
         site.landform = landform;
     }
-  if (block.id === 'strategy') {
-    addScenarioSite('fortress', 'Eastwatch Fortress', 13, 2);
-    addScenarioSite('fortress', 'Redgate Fortress', 13, 8);
-  }
-  if (block.id === 'blade') {
-    addScenarioSite('stronghold', 'Crimson Stronghold', 13, 5);
+  for (const site of structures) {
+    const conflicts = (x, y) => mapLayout.sites.some(other => Math.max(Math.abs(other.x - x), Math.abs(other.y - y))
+      <= (isLargeSettlement(other.kind) ? 2 : 1));
+    if (conflicts(site.x, site.y)) {
+      const choices = [];
+      for (let y = 1; y < H - 1; y++) {
+        for (let x = Math.floor(W / 2); x < W - 1; x++) {
+          if (!conflicts(x, y) && !terrainBlocked(tile(x, y)) && tile(x, y) !== 'B') choices.push({ x, y });
+        }
+      }
+      choices.sort((a, b) => distance(a, site) - distance(b, site));
+      if (!choices[0]) continue;
+      Object.assign(site, choices[0]);
+    }
+    // Generated maps reserved these squares; static maps receive the same open plaza.
+    const rows = mapLayout.terrain.map(row => row.split(''));
+    for (let y = site.y - 1; y <= site.y + 1; y++) {
+      for (let x = site.x - 1; x <= site.x + 1; x++) rows[y][x] = 'G';
+    }
+    mapLayout.terrain = rows.map(row => row.join(''));
+    addScenarioSite(site.kind, site.name, site.x, site.y);
   }
   if (current.id === 'gauntlet')
     log('<b>The Gauntlet trial:</b> ' + activeBlock().name + '. Defeat all three Kings.');
@@ -268,19 +357,29 @@ function generateMapLayout() {
   const valleyChance = mapProbability(block.valleyChance ?? opt.valleyChance, .42);
   const hasRiver = Math.random() < riverChance,
     pair = mountain > 0 && Math.random() < valleyChance;
-  const crossing = rint(3, H - 4), side = Math.random() < .5 ? -1 : 1;
+  const mid = Math.floor(W / 2), band = Math.floor(H / 4);
+  const crossing = rint(band, H - 1 - band), side = Math.random() < .5 ? -1 : 1;
+  const bridgeRows = hasRiver ? riverBridgeRows(crossing, rint(2, 4)) : null;
+  const castle = {
+    id: 'castle-l' + level, kind: 'castle', name: 'Azure Castle',
+    x: rint(8, mid - 4), y: rint(band, H - 1 - band)
+  };
+  const plazas = [castle, ...scenarioStructureSites(block.id), ...enemyDeploymentClearings()];
+  const reserved = (x, y) => plazas.some(site => inSettlementPlaza(x, y, site))
+    || (Math.abs(y - Math.floor(H / 2)) <= 4
+      && (Math.abs(x - deploymentColumn('blue')) <= 1 || Math.abs(x - deploymentColumn('red')) <= 1));
   let rows;
   for (let attempt = 0; attempt < 16; attempt++) {
     const candidate = plainTerrain();
-    if (hasRiver)
-      cutRiver(candidate, crossing);
+    if (bridgeRows)
+      cutRiver(candidate, crossing, bridgeRows);
     if (mountain) {
-      raiseRidge(candidate, crossing, side, mountain);
-      if (pair)
-        raiseRidge(candidate, crossing, -side, mountain);
+      raiseRidge(candidate, crossing, side, mountain, reserved, rint(3, 4), mid - 3);
+      raiseRidge(candidate, crossing, pair ? -side : side, mountain, reserved, mid + 4, rint(W - 6, W - 4));
+      if (pair) raiseRidge(candidate, crossing, -side, mountain, reserved, rint(5, 7), mid - 3);
       trimMountainFragments(candidate);
     }
-    decorateLand(candidate, crossing, forest, water);
+    decorateLand(candidate, crossing, forest, water, reserved, hasRiver);
     if (mountain && !candidate.some(row => row.includes('M'))) continue;
     if (allDryCellsConnected(candidate)) {
       rows = candidate;
@@ -288,19 +387,19 @@ function generateMapLayout() {
     }
   }
   // Bounded backstop: a river and a short west-bank ridge still preserve the
-  // crossing, both deployment zones, and access to all passable tiles.
+  // crossings, both deployment zones, and access to all passable tiles.
   if (!rows) {
     rows = plainTerrain();
-    if (hasRiver)
-      cutRiver(rows, crossing);
-    if (mountain)
-      for (let x = 4; x <= 6; x++)
-        rows[side < 0 ? 1 : H - 2][x] = 'M';
+    if (bridgeRows)
+      cutRiver(rows, crossing, bridgeRows);
+    if (mountain) {
+      for (const y of [2, 3]) for (let x = 5; x <= 10; x++) rows[y][x] = 'M';
+    }
   }
-  const sites = [];
+  const sites = [castle];
   // Choose a tile and append a standard site, tagging its terrain setting when requested.
   const put = (id, kind, name, minX, maxX, prefer = false) => {
-    const p = chooseMapSite(rows, sites, minX, maxX, prefer);
+    const p = chooseMapSite(rows, [...sites, ...plazas.slice(1)], minX, maxX, prefer);
     if (!p) return;
     const site = { id, kind, name, ...p };
     const landform = kind === 'town' && townLandform(rows, p.x, p.y);
@@ -308,7 +407,6 @@ function generateMapLayout() {
       site.landform = landform;
     sites.push(site);
   };
-  put('castle-l' + level, 'castle', 'Azure Castle', 4, 5);
   put('shop-l' + level, 'shop', "Wanderer's Shop", westEdge, eastEdge);
   put('tavern-l' + level, 'tavern', 'The Lantern Tavern', westEdge, eastEdge);
   const townCount = Math.min((eastEdge - westEdge + 1) * (H - 2), Math.max(0, Number(opt.townCount ?? 2) || 0));

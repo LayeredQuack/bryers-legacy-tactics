@@ -1,16 +1,17 @@
-/* Campaign save/load, including existing validation and migration.
- * Extracted in Phase 2, Step 10. UI handlers and save format remain compatible.
- */
+/* Campaign checkpoints: write portable JSON files and recover legacy browser saves. */
 
 globalThis.BLT.saveLoad = globalThis.BLT.saveLoad || {};
 globalThis.BLT.saveLoad.moduleName = 'save-load';
 
 const SAVE_GAME_STORAGE_KEY = 'azureTacticsCampaignSaveV1';
+const SAVE_GAME_VERSION = 5;
+const SAVE_FILE_MAX_BYTES = 5 * 1024 * 1024;
+let saveFileBusy = false;
 
-// Copy a valid unit record and normalize legacy action flags and missing inventory fields.
-function safeSavedUnit(unit) {
-  if (!unit || !unit.id || !stat(unit.type)) return null;
-  let copy = clone(unit);
+// Normalize old action flags and inventory fields using the configuration that belongs to the unit.
+function safeSavedUnit(unit, config = cfg) {
+  if (!unit || typeof unit.type !== 'string' || !Object.hasOwn(config.units, unit.type)) return null;
+  const copy = clone(unit);
   copy.bag = Array.isArray(copy.bag) ? copy.bag : [];
   copy.equipment = copy.equipment || null;
   copy.hasMoved = !!copy.hasMoved;
@@ -20,120 +21,355 @@ function safeSavedUnit(unit) {
   return copy;
 }
 
-// Save a stable player-phase snapshot to browser storage without saving a pending action.
-function saveGame() {
-  if (locked) {
-    log('A completed or ended run cannot be saved. Start or continue a campaign first.');
+// Prevent saves without a live battlefield or halfway through a turn action.
+function canSaveCampaign() {
+  if (!mapLayout || locked) {
+    log('Start or continue an active campaign before saving.');
     return false;
   }
   if (!playerPhase) {
-    log('Save Game is available during the Player Phase only.');
+    log('You can save during the Player Phase only.');
     return false;
   }
   if (moveOrigin || actionUnit || tradeUnit || shopUnit || (selected && (healingMode || teleportMode))) {
-    log('Finish, cancel, or close the current action window before saving.');
+    log('Finish, cancel, or close the current action before saving.');
     return false;
   }
+  return true;
+}
+
+// Capture the campaign and its configuration, not temporary UI state or file permissions.
+function campaignSaveData() {
+  return {
+    version: SAVE_GAME_VERSION,
+    savedAt: new Date().toISOString(),
+    cfg: clone(cfg),
+    configSource,
+    units: units.map(unit => safeSavedUnit(unit)),
+    level,
+    visited: [...visited],
+    destroyedSites: [...destroyedSites],
+    settlementLoot: clone(settlementLoot),
+    mapLayout: clone(mapLayout),
+    run: clone(run),
+    instructorPool: [...instructorPool],
+    blockState: clone(blockState)
+  };
+}
+
+// Download the same JSON produced by Save As without claiming the browser wrote it to disk.
+function downloadCampaignBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.hidden = true;
   try {
-    let save = {
-      version: 5,
-      savedAt: new Date().toISOString(),
-      cfg: clone(cfg),
-      configSource,
-      units: units.map(safeSavedUnit).filter(Boolean),
-      level,
-      visited: [...visited],
-      destroyedSites: [...destroyedSites],
-      settlementLoot: clone(settlementLoot),
-      mapLayout: clone(mapLayout || layoutFallback()),
-      run: clone(run),
-      instructorPool: [...instructorPool],
-      blockState: clone(blockState)
-    };
-    localStorage.setItem(SAVE_GAME_STORAGE_KEY, JSON.stringify(save));
-    log('<b>Game saved.</b> Block ' + blockNumber() + ' and the current roster are stored in this browser.');
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  log('<b>Save download requested.</b> Check your browser’s downloads or save dialog.');
+}
+
+// Open a native Save As picker from the click, or use the ordinary browser download path.
+async function saveCampaignFile(downloadOnly = false) {
+  if (saveFileBusy || !canSaveCampaign()) return false;
+  saveFileBusy = true;
+  let writer;
+  try {
+    const save = campaignSaveData();
+    const text = JSON.stringify(save, null, 2) + '\n';
+    const blob = new Blob([text], { type: 'application/json' });
+    if (blob.size > SAVE_FILE_MAX_BYTES) {
+      log('<b>Save failed.</b> The campaign is larger than the 5 MiB save-file limit.');
+      return false;
+    }
+    // Reject a snapshot that this same build would be unable to load.
+    prepareCampaignSave(text);
+    const filename = 'bryers-legacy-block-' + save.level + '.json';
+    if (downloadOnly || typeof globalThis.showSaveFilePicker !== 'function') {
+      downloadCampaignBlob(blob, filename);
+      return true;
+    }
+    const handle = await globalThis.showSaveFilePicker({
+      id: 'blt-campaign-save',
+      suggestedName: filename,
+      types: [{ description: 'Bryer’s Legacy Tactics save', accept: { 'application/json': ['.json'] } }],
+      excludeAcceptAllOption: true
+    });
+    writer = await handle.createWritable();
+    await writer.write(blob);
+    await writer.close();
+    log('<b>Game saved.</b> Block ' + save.level + ' saved to ' + escapeHtml(handle.name || filename) + '.');
     return true;
   } catch (error) {
-    log('<b>Save failed.</b> Browser storage is unavailable or full.');
+    if (writer) {
+      try { await writer.abort(); } catch { /* The browser may already have closed the stream. */ }
+    }
+    if (error.name === 'AbortError' && !writer) return false;
+    const message = error instanceof CampaignSaveError ? escapeHtml(error.message) : downloadOnly
+      ? 'The browser could not start the download.'
+      : 'The file could not be written. Try another location or use Download Save Copy.';
+    log('<b>Save failed.</b> ' + message);
     return false;
+  } finally {
+    saveFileBusy = false;
   }
 }
 
-// Validate, migrate, and restore the saved campaign, then clear temporary interaction state.
-function loadSavedGame() {
+// Distinguish known save validation errors from unexpected browser and rendering errors.
+class CampaignSaveError extends Error { }
+
+// A save record is a JSON object rather than a list or scalar.
+function isSaveRecord(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Throw a user-readable validation error without changing any live state.
+function requireSaveData(condition, message) {
+  if (!condition) throw new CampaignSaveError(message);
+}
+
+// Check persisted equipment records before gameplay calls item rules on them.
+function isSaveItem(item) {
+  return isSaveRecord(item) && typeof item.name === 'string'
+    && (item.stats == null || isSaveRecord(item.stats));
+}
+
+// Check tile codes and site objects in either a saved or legacy static map.
+function isSaveLayout(layout) {
+  return layoutIsValid(layout) && layout.terrain.every(row => /^[GFMWB]+$/.test(row))
+    && layout.sites.every(site => isSaveRecord(site) && typeof site.id === 'string'
+      && typeof site.kind === 'string' && typeof site.name === 'string'
+      && Number.isInteger(site.x) && Number.isInteger(site.y) && site.x >= 0 && site.y >= 0
+      && site.x < layout.terrain[0].length && site.y < layout.terrain.length);
+}
+
+// Validate the configuration sections the renderer and campaign rules expect to read.
+function checkSavedConfig(config) {
+  requireSaveData(isConfig(config) && [config.game, config.map, config.units, config.roster].every(isSaveRecord)
+    && config.specialItems.every(isSaveItem), 'The save does not contain a usable game configuration.');
+  const numericStats = ['hp', 'moveDistance', 'minDamage', 'maxDamage', 'attackMinRange', 'attackMaxRange'];
+  const classes = Object.values(config.units);
+  requireSaveData(classes.length > 0 && classes.every(entry => isSaveRecord(entry)
+    && numericStats.every(key => Number.isFinite(entry[key])) && entry.hp > 0 && entry.moveDistance >= 0),
+    'A unit class in the save has invalid stats.');
+  const blocks = config.game.blockSystem?.blocks;
+  requireSaveData(blocks == null || (Array.isArray(blocks) && blocks.every(block => isSaveRecord(block)
+    && typeof block.id === 'string' && (block.theme == null || typeof block.theme === 'string'))),
+    'The save has an invalid block list.');
+  // Some older saves lack the field theme the current renderer uses as a fallback.
+  if (config.map.themes == null) config.map.themes = {};
+  requireSaveData(isSaveRecord(config.map.themes) && Object.values(config.map.themes).every(isSaveRecord),
+    'The save has an invalid battlefield theme.');
+  config.map.themes.field ??= clone(DEFAULT_CONFIG.map.themes.field);
+}
+
+// Load and migrate the complete checkpoint into temporary data before touching the active campaign.
+function prepareCampaignSave(text) {
+  let save;
+  try {
+    // The existing UI builds HTML strings from display data. Save files carry text, not markup.
+    save = JSON.parse(text, (key, value) => {
+      requireSaveData(!['__proto__', 'toString', 'valueOf'].includes(key) && !key.includes('<')
+        && (typeof value !== 'string' || !value.includes('<'))
+        && (typeof value !== 'number' || Number.isFinite(value)), 'The save contains unsupported data.');
+      return value;
+    });
+  } catch (error) {
+    if (error instanceof CampaignSaveError) throw error;
+    throw new CampaignSaveError('The file is not valid JSON.');
+  }
+  requireSaveData(isSaveRecord(save) && Number.isInteger(save.version)
+    && save.version >= 1 && save.version <= SAVE_GAME_VERSION && Array.isArray(save.units),
+    'This is not a supported Bryer’s Legacy Tactics save.');
+  const config = save.cfg;
+  checkSavedConfig(config);
+  const savedLevel = Number(save.level ?? 1);
+  requireSaveData(Number.isSafeInteger(savedLevel) && savedLevel > 0, 'The save has an invalid block number.');
+  const startingLevel = Number(config.game.startingLevel ?? 1);
+  requireSaveData(Number.isSafeInteger(startingLevel) && startingLevel > 0, 'The save has an invalid starting block.');
+  const campaignLevel = Math.max(startingLevel, savedLevel);
+
+  // Old checkpoints can omit the generated layout and resume on their saved configuration’s static map.
+  const layout = save.mapLayout ?? {
+    terrain: config.map.terrain,
+    sites: config.map.sites ?? [],
+    generated: false,
+    level: campaignLevel
+  };
+  requireSaveData(isSaveLayout(layout), 'The saved battlefield is invalid.');
+  const savedWidth = layout.terrain[0].length, savedHeight = layout.terrain.length;
+  const roster = save.units.map(unit => {
+    requireSaveData(isSaveRecord(unit) && typeof unit.id === 'string' && unit.id.length > 0
+      && typeof unit.name === 'string' && (unit.team === 'blue' || unit.team === 'red')
+      && Number.isFinite(unit.hp) && unit.hp >= 0 && Number.isSafeInteger(unit.level) && unit.level > 0
+      && (unit.dead == null || typeof unit.dead === 'boolean')
+      && (unit.dead || (Number.isInteger(unit.x) && Number.isInteger(unit.y) && unit.x >= 0 && unit.y >= 0
+        && unit.x < savedWidth && unit.y < savedHeight))
+      && (unit.bag == null || (Array.isArray(unit.bag) && unit.bag.every(isSaveItem)))
+      && (unit.weapon == null || isSaveItem(unit.weapon)) && (unit.equipment == null || isSaveItem(unit.equipment)),
+      'A saved unit or its inventory is invalid.');
+    const restored = safeSavedUnit(unit, config);
+    requireSaveData(restored, 'A saved unit references a class not included in the save.');
+    return restored;
+  });
+  requireSaveData(roster.some(unit => unit.team === 'blue' && !unit.dead), 'The save has no living player roster.');
+
+  const loot = save.settlementLoot ?? {};
+  requireSaveData(isSaveRecord(loot) && Object.values(loot).every(id => id == null || typeof id === 'string'),
+    'The saved settlement rewards are invalid.');
+  if (save.version < 3) {
+    for (const key of Object.keys(loot)) {
+      if (loot[key] === null) delete loot[key];
+    }
+  }
+  const list = config.game.blockSystem?.blocks ?? [];
+  const currentId = list.length ? list[(campaignLevel - 1) % list.length].id : 'structure';
+  requireSaveData(save.run == null || isSaveRecord(save.run), 'The saved run totals are invalid.');
+  requireSaveData(save.blockState == null || isSaveRecord(save.blockState), 'The saved block state is invalid.');
+  const totals = {
+    kills: 0, damage: 0, cleared: 0, gold: Math.max(0, Number(config.game.economy?.startingGold ?? 1000) || 0),
+    ...save.run
+  };
+  const block = {
+    baseId: currentId, waves: 0, turns: 0, vipId: null, strongholdCaptured: false,
+    defeatedKings: [], ...save.blockState
+  };
+  if (!Array.isArray(block.defeatedKings)) block.defeatedKings = [];
+  block.recruited = !!block.recruited;
+  requireSaveData([totals.kills, totals.damage, totals.cleared, totals.gold, block.waves, block.turns]
+    .every(value => Number.isFinite(value) && value >= 0)
+    && block.defeatedKings.every(isSaveRecord), 'The save contains invalid campaign counters.');
+  const visitedKeys = save.visited ?? [], destroyedKeys = save.destroyedSites ?? [];
+  const pool = save.instructorPool ?? [];
+  requireSaveData([visitedKeys, destroyedKeys].every(keys => Array.isArray(keys)
+    && keys.every(key => typeof key === 'string')) && Array.isArray(pool)
+    && pool.every(index => Number.isInteger(index) && index >= 0 && index < config.roster.instructors.length),
+    'The save contains invalid settlement or instructor progress.');
+  return {
+    config, roster, campaignLevel, layout, loot, totals, block, pool,
+    visitedKeys: new Set(visitedKeys), destroyedKeys: new Set(destroyedKeys)
+  };
+}
+
+// Apply a prepared checkpoint and reset UI actions that are intentionally not saved.
+function restoreCampaignSave(save, source) {
+  cfg = save.config;
+  configSource = source;
+  units = save.roster;
+  level = save.campaignLevel;
+  visited = save.visitedKeys;
+  destroyedSites = save.destroyedKeys;
+  settlementLoot = save.loot;
+  mapLayout = save.layout;
+  sizeBattlefield(mapLayout.terrain[0].length, mapLayout.terrain.length);
+  run = save.totals;
+  instructorPool = save.pool;
+  blockState = save.block;
+  currentKing = units.find(unit => unit.team === 'red' && unit.isKing && !unit.dead) || null;
+  playerPhase = true;
+  locked = false;
+  selected = null;
+  inspected = null;
+  reachable = [];
+  nextUnitCursor = -1;
+  actionUnit = null;
+  tradeUnit = null;
+  tradeUsed = false;
+  shopUnit = null;
+  shopSite = null;
+  moveOrigin = null;
+  healingMode = false;
+  teleportMode = false;
+  combatEffects = [];
+  hideUnitActions();
+  hideTradePanel();
+  hideShopPanel();
+  document.getElementById('banner').classList.remove('show');
+  updateUI();
+  draw();
+  const first = alive('blue')[0];
+  if (first) centerBattlefield(first);
+}
+
+// Defer loading until startup or the active enemy turn has finished.
+function canLoadCampaign() {
+  if (!mapLayout) {
+    log('Wait for the campaign to finish loading.');
+    return false;
+  }
+  if (!playerPhase && !locked) {
+    log('Wait for the Enemy Phase to finish before loading a save.');
+    return false;
+  }
+  return true;
+}
+
+// Validate first so a bad file cannot replace the active campaign or trigger a confirmation.
+function loadCampaignText(text, source, label) {
+  let save;
+  try {
+    save = prepareCampaignSave(text);
+  } catch (error) {
+    log('<b>Load failed.</b> ' + escapeHtml(error.message));
+    return false;
+  }
+  if (!canLoadCampaign() || (!locked && !globalThis.confirm('Replace the current campaign with this save?'))) {
+    return false;
+  }
+  restoreCampaignSave(save, source);
+  log('<b>Game loaded.</b> Resumed Block ' + blockNumber() + ' from ' + escapeHtml(label) + '.');
+  return true;
+}
+
+// Let the user select a local file without sending it to a server.
+function openSaveFilePicker() {
+  if (saveFileBusy || !canLoadCampaign()) return;
+  document.getElementById('campaignSaveFile').click();
+}
+
+// Read the selected file, allowing it to be selected again after success or failure.
+async function loadCampaignFile(event) {
+  const input = event.target;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || saveFileBusy || !canLoadCampaign()) return false;
+  if (file.size > SAVE_FILE_MAX_BYTES) {
+    log('<b>Load failed.</b> The file exceeds the 5 MiB save-file limit.');
+    return false;
+  }
+  saveFileBusy = true;
+  try {
+    let text;
+    try {
+      text = await file.text();
+    } catch {
+      log('<b>Load failed.</b> The selected file could not be read.');
+      return false;
+    }
+    return loadCampaignText(text, 'saved game file', file.name);
+  } finally {
+    saveFileBusy = false;
+  }
+}
+
+// Recover the old browser checkpoint without modifying or deleting it.
+function loadBrowserCampaignSave() {
+  if (saveFileBusy || !canLoadCampaign()) return false;
   let raw;
   try {
     raw = localStorage.getItem(SAVE_GAME_STORAGE_KEY);
-  } catch (error) {
+  } catch {
     log('<b>Load failed.</b> Browser storage is unavailable.');
     return false;
   }
   if (!raw) {
-    log('No saved game is available in this browser.');
+    log('No legacy save was found in this browser for this game address.');
     return false;
   }
-  try {
-    let save = JSON.parse(raw);
-    if (!save || ![1, 2, 3, 4, 5].includes(save.version) || !isConfig(save.cfg) || !Array.isArray(save.units))
-      throw new Error('unsupported save data');
-    let restored = save.units.map(safeSavedUnit).filter(Boolean);
-    if (!restored.length || !restored.some(u => u.team === 'blue')) throw new Error('missing roster');
-    cfg = clone(save.cfg);
-    configSource = 'saved game';
-    units = restored;
-    level = Math.max(Number(cfg.game.startingLevel) || 1, Number(save.level) || 1);
-    visited = new Set(Array.isArray(save.visited) ? save.visited : []);
-    destroyedSites = new Set(Array.isArray(save.destroyedSites) ? save.destroyedSites : []);
-    settlementLoot = save.settlementLoot && typeof save.settlementLoot === 'object' ? clone(save.settlementLoot)
-      : {};
-    if (Number(save.version || 1) < 3) {
-      for (const key of Object.keys(settlementLoot))
-        if (settlementLoot[key] === null)
-          delete settlementLoot[key];
-    }
-    mapLayout = layoutIsValid(save.mapLayout) ? clone(save.mapLayout) : layoutFallback();
-    run = save.run && typeof save.run === 'object' ? clone(save.run)
-      : { kills: 0, damage: 0, cleared: 0, gold: startingGold() };
-    if (!Number.isFinite(Number(run.gold)))
-      run.gold = startingGold();
-    instructorPool = Array.isArray(save.instructorPool) ? [...save.instructorPool] : [];
-    blockState = save.blockState && typeof save.blockState === 'object' ? clone(save.blockState) : {
-      baseId: currentBlock().id,
-      waves: 0,
-      turns: 0,
-      vipId: null,
-      strongholdCaptured: false,
-      defeatedKings: []
-    };
-    if (!Array.isArray(blockState.defeatedKings))
-      blockState.defeatedKings = [];
-    blockState.recruited = !!blockState.recruited;
-    currentKing = units.find(u => u.team === 'red' && u.isKing && !u.dead) || null;
-    playerPhase = true;
-    locked = false;
-    selected = null;
-    inspected = null;
-    reachable = [];
-    nextUnitCursor = -1;
-    actionUnit = null;
-    tradeUnit = null;
-    tradeUsed = false;
-    shopUnit = null;
-    shopSite = null;
-    moveOrigin = null;
-    healingMode = false;
-    teleportMode = false;
-    combatEffects = [];
-    closeActionMenu();
-    closeTradePanel();
-    closeShopPanel();
-    document.getElementById('banner').classList.remove('show');
-    log('<b>Saved game loaded.</b> Resumed at Block ' + blockNumber() + '.');
-    updateUI();
-    draw();
-    return true;
-  } catch (error) {
-    log('<b>Load failed.</b> The saved game is invalid or incompatible.');
-    return false;
-  }
+  return loadCampaignText(raw, 'browser save', 'browser storage');
 }
