@@ -15,13 +15,27 @@ This repository is a behavior-preserving, framework-free refactor of the standal
 - `src/js/12-ui-selected-unit.js` through `src/js/16-ui-settings.js` — extracted UI panes
 - `src/js/17-input.js` — input listeners, action dispatch, and keyboard shortcuts
 - `src/js/18-ui-minimap.js` — live, read-only sidebar overview of terrain, sites, and units
+- `src/js/19-developer-tools.js` — Developer Tools and reusable segmented controls
+- `src/js/20-ui-block-screens.js` — pre-battle briefing, victory reward choices, and reward claim flow
+- `src/js/21-ui-character-dialog.js` — reusable two-column Character Dialog Box
+- `src/js/22-rans-reinforcements.js` — one-time King reinforcements and the arrival sequence
 - `src/js/game.js` — bootstrap, retained gameplay actions, and UI orchestration
 - `src/html/foot.html` — closing markup after the script block
 - `src/data/bltConfigs.json` — active companion configuration
 - `archive/` — untouched working baseline copies
 - `dist/` — generated deployment artifacts
 
+## Active relics
+
+- **Mirrorstep Ring:** Appears at the first Structure victory if someone can take it; also available in normal unlocked loot. Equip it from the bag. Choose **Mirrorstep**, then click a highlighted ally within two orthogonal steps (Manhattan distance). Both terrain checks must pass. The caster spends their action; the ally keeps their existing movement and action state. Esc cancels without spending a charge. The charge resets each block and follows the Ring when it is traded.
+
+- **Clock of Illusion:** Featured in Sorcery's victory draft when an eligible continuing party member has room and the party does not own a Clock. Equip it and choose **Create Illusion**. The wearer blinks to an open orthogonal neighbor (east, west, south, then north); no legal landing means no use spent. The illusion starts with matching current HP and its first player-controlled action is next Player Phase. It can attack and counter (half final damage, round down, minimum 1), heal normally, visit sites, and trade genuine loot. Enemies target it normally. Copied items cannot be traded or sold. Genuine loot still in the illusion's bag transfers at victory subject to space and duplicate rules; equipped or excess items are lost. If the illusion is defeated, untraded loot is lost. EXP goes directly to the original. Illusions never count as continuing recruits or reward recipients, and the Clock cannot copy the VIP. Each physical Clock recharges next block.
+
+Auto Play uses standard actions but does not activate either relic. Existing checkpoints keep the item catalog they were saved with; start a fresh run to get both relics. Version 6 checkpoints retain the illusion, its item provenance and spent charges.
+
 ## Build
+
+`version.txt` in the project root is the version source. Update it and rebuild to change the **Version** line at the bottom of the Settings gear menu. Both HTML builds embed that value directly, so the standalone file shows it offline without fetching `version.txt`. For each changed release, increment the final (patch) number (for example, `0.0.1` to `0.0.2`). Name the release archive `bryers-legacy-tactics-<version>.zip` using the same version.
 
 ### Default: build both versions
 
@@ -54,11 +68,17 @@ If needed, make the script executable first with `chmod +x scripts/build.sh`.
 
 `--embed-assets` (Bash) and `-EmbedAssets` (PowerShell) remain aliases for standalone-only mode. All standalone builds embed the base sprite sheet and the four biome atlases. Standalone-only mode does not create, refresh, or remove regular-build files already in `dist/`.
 
-The Bash build uses `base64` and `tr`; PowerShell uses its built-in .NET encoder. Neither requires Node.js nor Python.
+The Bash build uses `base64`, `tr`, and `sed`; PowerShell uses its built-in .NET encoder. Neither requires Node.js nor Python.
 
 ### Editing JavaScript
 
 Edit `src/js/` and `src/assets/sprite-manifest.js`, not the generated files in `dist/`. Source uses two spaces per indentation level. Function comments describe responsibilities and state changes; the build preserves those comments in the HTML.
+
+### Editing unit names
+
+In `src/data/bltConfigs.json`, edit the `roster.recruitNames` and `roster.nonKingEnemyNames` arrays. The first supplies medieval English and Anglo-Saxon given names for tavern recruits. The second supplies medieval French and Italian given names for all regular enemies, including healers and Strategy reinforcements. The starting party still uses `roster.preferredPlayerNames`, and Kings still use `roster.instructors`.
+
+New units draw unused names on their side; when a custom pool runs out, they receive numbered fallback names. Missing or empty pools use the built-in medieval lists. Units already saved keep their existing names. To change the defaults in the standalone build, update the same two arrays in `src/js/03-config.js` before rebuilding.
 
 ## 30 × 24 battlefield and Mini Map
 
@@ -73,6 +93,12 @@ Open **Settings → Battlefield Size**. Drag the height slider to see the view r
 New battles start with at least **eight enemies**, counting Kings. In King battles, the primary King deploys on the far edge's side at the vertical midpoint, with one guard just above and one just below. A pod of **two or three** units starts at Eastwatch Fortress, exactly **five squares north of the royal pod's center** on generated maps. The remaining opening troops start as a forward patrol closer to the middle, with reserves when the scenario or difficulty supplies more troops. The generator clears space for the groups; custom maps can use nearby passable tiles if a position is unavailable.
 
 Strategy retains its wave objective: eight units deploy across the two fortresses and the forward patrol in its opening wave, with no King. Gauntlet still has three Kings, and the Tactics roster stays at ten enemies including the King. These changes apply to new battles, not to deployment already recorded in an in-progress save.
+
+### Equipped weapon badges
+
+The bottom-left corner of each armed unit’s tile shows its currently equipped weapon beside a shortened HP bar: healing staff, axe, sword, bow, or lance. This applies to allies, enemies, and Kings, and the badge updates when equipment changes. The battlefield badge sits flush with the bottom-left tile edges, without a padded border. Only its background is 50% transparent; the weapon pixels stay opaque. An unarmed unit has no weapon badge and keeps a full-width HP bar. Open the **Battlefield** panel for the icon key and the weapon triangle; inventory, shops, and the combat log reuse the same sprite atlas.
+
+The [weapon icon preview](docs/weapon-icons-preview.png) shows the new 32 × 32 sprites and their separate 10 px battlefield glyphs. The sword has a light silver blade and crossguard, the lance has a slim wooden shaft and a dark-silver point angled down-right, and the reference-inspired axe has a double-bladed blue-and-silver head at the top and a wrapped wooden grip pointing down. `scripts/build_weapon_icons.py` defines both sizes and is also used by the full art build.
 
 ### Information rail and controls
 
@@ -90,18 +116,83 @@ Older **15 × 11** and **43 × 36** saves keep their stored current battlefield,
 
 Settlements have **green roofs and no sign**, taverns have **purple roofs and a tankard sign**, and shops have **blue roofs and an anvil sign**. The earlier art comparison includes close-ups.
 
+**Visit Settlement** is available only on a visitable, unclaimed site. Shops and taverns use their own actions; fortresses, strongholds, and ruins do not offer loot visits. If the visiting unit has a full bag or already carries the reward in its bag, the game explains the failed pickup without spending the action or claiming the site. The same reward remains available for an eligible unit later in the block.
+
 The castle reserves a **3 × 3 open plaza** centered on its gameplay tile as part of new map generation. All eight neighbors, including diagonals, stay free of other sites, forest, mountains, bridges, and water. Fortresses and strongholds also reserve clearance. A large building still uses only its marked anchor for gameplay; an unmodified legacy checkpoint with crowded neighbors renders it smaller rather than covering that terrain. Unit map sprites are 32 × 32 (2× the 16 px map chips) with idle, attack, and grey wait frames.
 
 ### Source and adaptation notes
 
+The clean sand tile is the most common Desert ground frame, with sparse, low-contrast sand ripples for variety. Green scrub remains on its own terrain overlay rather than in the sand edges. Run `python scripts/refresh_biome_ground_water.py` (Pillow required) to reproduce the revised Snow water, Plains water, and Desert sand frames.
+
 - **Field:** selected ground and water from `fieldTilesets.png`; fortification cutouts from the lower-right region (source tile columns 19–30, rows 26–28). The Field ruin uses material sampled from `field_night.png` (column 23, row 29); there is no separate night biome in this build.
-- **Snow:** ground, frozen water, and masonry samples from `Custom Snow Castle - 91009293.png`. The larger snowy gatehouses are composed using the sample masonry, not pasted as opaque squares on the board. Existing `ice` theme IDs display Snow art.
-- **Plains:** ground and water from `plainsTileset.png`; fortification silhouettes are adapted from the Field cutouts with a Plains palette. New default campaigns use Plains for Sorcery and the Gauntlet. Older saves retain their own campaign configurations and can still use legacy Swamp art.
-- **Desert:** sand and water from `desertTilesets.png`, with fortification cutouts from the lower portion (columns 18–23, rows 29–30). Mountains, woodland/scrub, bridge decks, and the small buildings in the four sheets are composed/recolored using selected materials instead of assuming loose parts in the flattened references are ready-to-use sprites.
+- **Snow:** ground and masonry samples from `Custom Snow Castle - 91009293.png`. The river uses directionless Field-style ripples in an icy-blue palette. The larger snowy gatehouses are composed using the sample masonry, not pasted as opaque squares on the board. Existing `ice` theme IDs display Snow art.
+- **Plains:** ground from `plainsTileset.png` and blue water without purple undertones; fortification silhouettes are adapted from the Field cutouts with a Plains palette. New default campaigns use Plains for Sorcery and the Gauntlet. Older saves retain their own campaign configurations and can still use legacy Swamp art.
+- **Desert:** full-sand ground tiles, water adapted from `desertTilesets.png`, and fortification cutouts from the lower portion (columns 18–23, rows 29–30). Mountains, woodland/scrub, bridge decks, and the small buildings in the four sheets are composed/recolored using selected materials instead of assuming loose parts in the flattened references are ready-to-use sprites.
 
 All coordinates above are zero-based on the supplied 16 px reference grid, then doubled for the 32 px atlases. Only the project atlases are included; source rights and attribution requirements for the supplied images were not verified. Verify them before public distribution.
 
 Map units use the 16 px chips from each class sheet, scaled 2× to 32 px. Ready units play a three-frame idle; combat plays the attack frames; a unit freezes on a grey wait pose only after it spends its action (moved units that can still act stay colored). Kings use uniquely colored royal-purple class sprites instead of a floating crown. HP bars on the board have a 1 px white outline so they stay readable on grass.
+
+## Block Start and Victory screens
+
+Each new block starts with a briefing for the actual deployed units. The **Win condition** appears above two rosters: your units with names, levels, and sprites on the left, and the opponents with sprites, levels, and equipped weapons on the right. Select **Begin Battle** to unlock the player phase. Loading an in-progress save returns directly to that battle rather than showing a new briefing.
+
+The Victory Screen lists **Fallen This Block** with portraits, names, classes, and levels. Losses from earlier blocks and shattered Clock of Illusion copies do not appear.
+
+After victory, you get three distinct, randomly dealt item cards from `specialItems` (or fewer if a custom catalog has fewer distinct non-starting items). Starting gear is excluded; items at or below the cleared block’s tier are used when at least three are available. Select **one** card, then choose a continuing party member and **Claim & Continue**. The item goes to their bag, not their equipped slot. Full bags and bags already holding that item are unavailable for the selected card. A rescued VIP becomes a continuing party member and may take a reward. If no offered item can be accepted by anyone, you can continue without a reward. Auto Play handles both screens automatically and still stops on defeat. On the Victory Screen, it randomly picks a card that at least one continuing party member can accept, then randomly picks an eligible recipient for that card. If none can accept any offered card, it advances without a reward.
+
+## Way of the Shield: Bryers and VIP recruitment
+
+The active escort VIP wears green on the battlefield and in the briefing, with a gold shield on their tile and a green Mini Map marker. Once recruited, they return to Azure blue. A VIP who survives a victory joins your party and can take the victory reward. The recruit keeps their gear, bag, level, and experience, and is no longer subject to the active escort's 25% maximum HP penalty. Rescue recruits are kept even if the party has reached the tavern hiring cap.
+
+The first protected member of the lineage is **Bryers**. On later visits, if a Bryers is still in your party, the new escort starts at his class and level with a different name drawn from the recruit list and their own starter gear. If no Bryers survives, the next protected member of the lineage is named **BRYERS II**, **BRYERS III**, and so on. Only losing the current escort target ends the run; a previously rescued Bryers does not remain the VIP. The lineage is retained by campaign saves. An older save from an unfinished escort can still recruit its VIP on victory; past escorts discarded by earlier versions cannot be recovered.
+
+## Grapnel, bonus actions, and defense
+
+- **Grapnel Bracer:** Once per block, **Grapnel Pull** spends an action to pull an enemy one tile closer. Target an enemy 2–3 tiles away in the same row or column. The landing tile must be empty and legal for the enemy. No damage or counterattack is triggered.
+- **King’s Crown:** After the normal action, select the wearer again for one bonus action per Player Phase. Repeat an action (for example Attack, Heal, Trade, Visit, or use an item) **or** move again up to the normal movement limit. An extra move spends the bonus immediately. Each unit and physical Crown are limited to one bonus use per phase; charge state survives saving and trading. Illusions do not get bonus actions.
+- **Bulwark Vambraces:** Reduce incoming damage by 2, to a minimum of 1. A wearer who can retaliate makes up to two counterattacks per exchange against the same attacker. The second is skipped if the first defeats that attacker.
+
+All three enter the standard tiered equipment pool and are available on existing campaigns. If the party does not already have the item and can accept a reward, the Grapnel Bracer is featured after a Navigation victory, the King’s Crown after a Gauntlet victory, and Bulwark Vambraces after a Way of the Shield victory.
+
+## Bracelet of Chain Lightning
+
+This tier-2 relic lets an equipped healer choose **Chain Lightning** instead of healing for their action. Target one enemy within three tiles. Lightning can then jump up to twice to distinct enemies, each within two tiles of the previous target. The spell favors a full chain when possible. Its three hits deal 6, 4, and 2 base damage, each gaining 1 per three levels after level 1. Terrain and defense still apply; no weapon-triangle bonus, critical roll, or counterattack. The bracelet enters the regular equipment pool, including in existing campaigns.
+
+Already-owned featured rewards are excluded from victory drafts while a living party member holds one, whether equipped or in a bag. Their slot is filled by a random reward from the ordinary pool. The Ring of Bloodlust still never drops a second time in the same campaign.
+
+## Ring of Bloodlust
+
+An untiered, one-of-a-kind **Way of the Blade** victory reward. It starts at **+2/+2** damage and gains **+1/+1**, without a gameplay cap, each time its wearer defeats an enemy while it is equipped. Finishing blows from counters count. Growth stays on the ring across trades and saves. The ring cannot be copied or carried by illusions, and it never appears again in the same run once claimed, even if it is sold or lost with its wearer.
+
+## RANS reinforcements
+
+If an opening King is still alive after the **fifth Enemy Phase**, a surviving King calls for reinforcements once per block. The wave requests **one three-unit pod per current round** (Round 3 requests three pods). Pods use open ground connected to the east edge, preferring the far-right columns. If there is space for fewer complete pods, the log reports the actual count; with no open entry, a still-living King can try again after a later Enemy Phase. A block without a King keeps its normal rules. Multiple Kings still share one call. New minions arrive before the next Player Phase and do not attack on the phase in which they enter. A save made after deployment keeps the one-time flag and the deployed units.
+
+The reusable **Character Dialog Box** divides the panel evenly between the speaker's enlarged sprite on the left and their line on the right. `showCharacterDialog(unit, text, { label, autoAdvanceMs })` resolves on Continue, Escape, or an optional timeout. The RANS scene then shows a cropped view of the actual eastern battlefield as each unit marches in from offscreen. **Skip March** skips the animation, not the reinforcements; the scene closes automatically and respects reduced-motion settings. Auto Play also advances the dialogue automatically.
+
+## Critical hits and heals
+
+Both teams have a **5%** base chance to land a critical attack, counterattack, or healer action. A critical hit adds the attacker’s maximum damage (including gear and level bonuses) to the normal roll. The weapon triangle and terrain defense still modify the total once. A critical heal doubles the healer’s normal healing, capped at the ally’s missing HP. Potions, settlement recovery, and between-block recovery do not crit. The Selected Unit panel shows the current crit chance, and the combat log marks criticals.
+
+**The Clover Pendant** adds **30 percentage points** while equipped (35% total with no other bonuses). **Fortuneweaver’s Brooch** is a later-tier relic that adds **45 points** (50% total with no other bonuses). Both enter the standard settlement and victory reward pools in the updated catalog. Carrying a relic without equipping it grants no bonus. Custom items can use `stats.criticalChance` (for example, `0.30` for +30 points); equipped bonuses stack up to a 100% total chance. Critical damage follows the shared rule instead of the legacy `stats.criticalDamageBonus` field. Existing saves retain their own item catalogs; start a new run with the updated configuration to use the new default loot pool.
+
+## Experience (EXP)
+
+- Attacks and counterattacks grant **1 EXP per HP actually removed**. Overkill damage gives no extra EXP. A defender who survives without counterattacking earns **1 EXP** for defending.
+- An opposing unit's defeat adds **its level + its current EXP** to the final hit's damage EXP. This replaces the previous enemy and King level multipliers. Crimson units earn and bank EXP in combat but keep their scenario-assigned levels; inspect one to see how much EXP it has banked.
+- An active heal that restores HP earns the healer **9 EXP**. Critical heals still give 9; potions and passive recovery do not count. All EXP earned by a Clock of Illusion double goes to its original.
+- Existing saves use the new rules. Older enemies without a saved EXP value start at 0. Custom configs can tune `game.experiencePerDamage`, `game.experienceForDefending`, and `game.experiencePerHeal`.
+
+## Developer Tools
+
+Open **Settings → Developer Tools**. Select a block slot (1–8) and enter a positive whole round number (default: 1), then choose **Start Test Block** and confirm. Round 2, slot 1 is campaign Block 9 with the standard eight-block list. A custom sequence uses its actual length, and slots not present in that sequence are disabled. Test starts replace the active run with a fresh standard roster; they don't award skipped blocks or auto-save.
+
+**AUTO PLAY** defaults to **OFF**. **ON** lets the test driver move, attack, heal, take the Blade stronghold, and end blue phases using existing game rules. It works on the current battle or a newly selected block, pauses while Settings or Developer Tools is open, automatically claims one victory reward when possible and begins the next battle, and stops at Game Over without restarting. There is no automatic turn limit. When all enemies are more than six grid steps from both the unit and its destination, it prioritizes reachable, unvisited settlements with an item the unit can carry. If no suitable loot is reachable, it can visit a nearby tavern and spend party gold to recruit under the standard cost, party limit, placement, and once-per-block rules. It equips stronger compatible weapons and relics and may switch weapons for a better matchup. It prioritizes advantage over neutral and disadvantage, approaching a better target when it can make progress; it can still take a disadvantaged attack when it has no better route. A unit can spend its action trading gear it cannot use to an adjacent ally who can equip it as an upgrade (including after moving next to them). When advancing without an attack, it favors reachable forests, intact settlements, and other tiles with a defense bonus, while still making progress toward its target. If it has no useful approach, it improves its cover or holds position. It does not buy shop stock or sell items. An enemy phase already underway finishes normally. The Game Over table sorts fallen units by the displayed EXP, highest first, and lists each loss as `Block # - Round #` using block position within the round.
+
+Set `game.enableDeveloperTools` to `false` in `src/data/bltConfigs.json` and rebuild, or set it in the companion `dist/bltConfigs.json` and reload the served game. When opening from disk, you can load a JSON config with the setting via the gear menu. For an offline standalone build using only its embedded defaults, make the same edit in `src/js/03-config.js` and run `bash scripts/build.sh --embed-assets` (PowerShell: `./scripts/build.ps1 -EmbedAssets`). The supplied configs set it to `true`. A custom config without the key leaves the tools disabled. Loading a save preserves the currently active Developer Tools setting and stops Auto Play.
+
+The shared `BLT.ui.mountSegmentedControl(container, { label, choices, value, onChange, describedBy })` builds a keyboard-accessible row of mutually exclusive buttons. Each choice supplies `{ value, label }` and can be disabled through `setChoiceDisabled(value, disabled)`; `setValue(value)` synchronizes the selected border without triggering the callback. AUTO PLAY and the block picker use the same control. CSS variables `--segment-columns`, `--segment-accent`, and `--segment-selected-bg` can be overridden per container.
 
 ## Campaign save files
 

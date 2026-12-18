@@ -48,7 +48,7 @@ function effectClock() {
 }
 
 // Record an attack or heal animation, delaying counters so the first hit plays before them.
-function queueCombatEffect(attacker, defender, damage, isCounter = false, kind = null) {
+function queueCombatEffect(attacker, defender, damage, isCounter = false, kind = null, counterIndex = 0, delay = 0) {
   if (!attacker || !defender) return;
   let now = effectClock();
   combatEffects.push({
@@ -58,7 +58,7 @@ function queueCombatEffect(attacker, defender, damage, isCounter = false, kind =
     ty: defender.y * S + S / 2,
     damage,
     counter: isCounter,
-    start: now + (isCounter ? 170 : 0),
+    start: now + delay + (isCounter ? 170 + counterIndex * 190 : 0),
     duration: 330,
     kind: kind || (weaponType(attacker.weapon) === 'bow' || (!attacker.weapon && attacker.type === 'archer')
       ? 'arrow' : 'slash')
@@ -84,32 +84,104 @@ function animateCombatEffects() {
     effectsFrame = requestAnimationFrame(animateCombatEffects);
 }
 
-// Roll damage after level scaling, gear, terrain, weapon advantage, and critical hits.
+const BASE_CRITICAL_CHANCE = .05;
+
+// Weapon and equipped item bonuses stack with the base chance; bag items do not count.
+function criticalChance(unit, gear = unitItemStats(unit)) {
+  return clamp(BASE_CRITICAL_CHANCE + gear.criticalChance, 0, 1);
+}
+
+// Share the pre-modifier damage range with the Selected Unit panel.
+function damageRange(unit, gear = unitItemStats(unit)) {
+  const s = stat(unit.type),
+    growth = unit.team === 'blue' ? Math.floor((unit.level - 1) / 3)
+      : Math.max(0, unit.level - 1) * Number(enemyDifficulty().damageBonusPerTier || 1),
+    high = s.maxDamage + gear.damageMaxBonus + growth,
+    low = gear.alwaysMaxDamage ? high : s.minDamage + gear.damageMinBonus + growth;
+  return { low, high };
+}
+
+// Critical hits add one maximum damage roll; terrain and the triangle modify the total once.
 function rollDamage(a, d) {
-  let s = stat(a.type),
-    ws = unitItemStats(a),
-    growth = a.team === 'blue' ? Math.floor((a.level - 1) / 3)
-      : Math.max(0, a.level - 1) * Number(enemyDifficulty().damageBonusPerTier || 1),
+  const gear = unitItemStats(a),
+    { low, high } = damageRange(a, gear),
     triangle = triangleResult(a, d),
-    low = s.minDamage + ws.damageMinBonus + growth,
-    high = s.maxDamage + ws.damageMaxBonus + growth,
-    critical = Math.random() < ws.criticalChance,
-    baseDamage = ws.alwaysMaxDamage ? high : rint(low, high),
-    damage = Math.max(1, baseDamage - forestDef(d) + triangle.damage + (critical ? ws.criticalDamageBonus : 0));
+    critical = Math.random() < criticalChance(a, gear),
+    baseDamage = gear.alwaysMaxDamage ? high : rint(low, high),
+    raw = baseDamage + (critical ? high : 0) - forestDef(d) - unitItemStats(d).defenseBonus + triangle.damage,
+    damage = Math.max(1, isIllusion(a) ? Math.floor(raw / 2) : raw);
   return { damage, critical, triangle };
+}
+
+// The equipped bracelet adds a ranged spell without enabling ordinary healer attacks.
+function hasChainLightning(unit) {
+  return !!(unit && isHealer(unit) && itemStats(unit.equipment).chainLightning);
+}
+
+function chainLightningTargets(caster) {
+  return canUnitAct(caster) && hasChainLightning(caster)
+    ? alive('red').filter(enemy => {
+      const range = distance(caster, enemy);
+      return range >= 1 && range <= 3;
+    }) : [];
+}
+
+function chainLightningPower(caster) {
+  const growth = Math.floor((caster.level - 1) / 3);
+  return [6 + growth, 4 + growth, 2 + growth];
+}
+
+// Prefer a full chain when possible; break ties by shortest jumps, then weaker targets.
+function chainLightningPath(first) {
+  const foes = alive('red');
+  function extend(path) {
+    if (path.length === 3) return path;
+    const last = path[path.length - 1];
+    const options = foes.filter(foe => !path.includes(foe) && distance(last, foe) <= 2)
+      .sort((a, b) => distance(last, a) - distance(last, b) || a.hp - b.hp || a.y - b.y || a.x - b.x);
+    let best = path;
+    for (const foe of options) {
+      const attempt = extend([...path, foe]);
+      if (attempt.length > best.length) best = attempt;
+      if (best.length === 3) break;
+    }
+    return best;
+  }
+  return extend([first]);
+}
+
+function castChainLightning(caster, first) {
+  if (!chainLightningTargets(caster).includes(first)) return false;
+  const path = chainLightningPath(first), power = chainLightningPower(caster), hopDelay = 120;
+  spendUnitAction(caster);
+  for (const [i, target] of path.entries()) {
+    const raw = power[i] - forestDef(target) - unitItemStats(target).defenseBonus;
+    const damage = Math.max(1, isIllusion(caster) ? Math.floor(raw / 2) : raw);
+    applyDamage(caster, target, damage, false, false, { state: 'neutral', damage: 0 }, 0,
+      { kind: 'lightning', origin: path[i - 1] || caster, delay: i * hopDelay });
+  }
+  // Award all hits and kills before closing the block, even if the first hit defeated a King.
+  checkBlockVictory(350 + (path.length - 1) * hopDelay);
+  chainLightningMode = false;
+  healingMode = false;
+  moveOrigin = null;
+  selected = null;
+  inspected = caster;
+  reachable = [];
+  closeActionMenu();
+  updateUI();
+  draw();
+  return true;
 }
 
 // Resolve a player attack and possible counter, then spend the action and refresh the board.
 function attack(a, d) {
+  if (!canUnitAct(a) || d?.team !== 'red' || d.dead || !rangeCanHit(a, d)) return;
   healingMode = false;
-  let hit = rollDamage(a, d);
-  applyDamage(a, d, hit.damage, false, hit.critical, hit.triangle);
-  a.hasPerformedAction = true;
+  spendUnitAction(a);
+  resolveExchange(a, d);
+  inspected = a;
   moveOrigin = null;
-  if (!d.dead && rangeCanHit(d, a)) {
-    let counter = rollDamage(d, a);
-    applyDamage(d, a, counter.damage, true, counter.critical, counter.triangle);
-  }
   selected = null;
   reachable = [];
   closeActionMenu();
@@ -149,25 +221,32 @@ function pushOpponentOnHit(a, d) {
 }
 
 // Apply and log damage, resolve on-hit abilities and defeats, and update campaign counters.
-function applyDamage(a, d, damage, counter = false, critical = false, triangle = { state: 'neutral', damage: 0 }) {
-  queueCombatEffect(a, d, damage, counter);
+function applyDamage(a, d, damage, counter = false, critical = false, triangle = { state: 'neutral', damage: 0 }, counterIndex = 0, effect = null) {
+  if (d.dead) return;
+  const lightning = effect?.kind === 'lightning';
+  const hpRemoved = Math.max(0, Math.min(d.hp, damage));
+  queueCombatEffect(effect?.origin || a, d, damage, counter, effect?.kind || null, counterIndex, effect?.delay || 0);
   d.hp -= damage;
   a.damageDealt += damage;
   if (a.team === 'blue')
     run.damage += damage;
   let tri = triangle.state === 'neutral' ? '' : ' <b>Weapon Triangle: ' + triangleLabel(triangle) + '</b>';
-  log((counter ? '↳ ' : '') + a.name + ' attacks ' + d.name + ' for <b>' + damage + '</b> damage' + tri
+  log((counter ? '↳ ' : '') + escapeHtml(a.name) + (lightning ? ' strikes with Chain Lightning: ' : ' attacks ') + escapeHtml(d.name) + ' for <b>' + damage + '</b> damage' + tri
     + (critical ? ' <b>CRITICAL!</b>' : '') + '.');
-  if (!counter)
+  if (!counter && !lightning)
     stealWeaponOnHit(a, d);
-  if (d.hp <= 0) {
+  const lethal = d.hp <= 0;
+  const damageExp = Math.floor(hpRemoved * experienceRate('experiencePerDamage', 1));
+  const defeatExp = lethal && a.team !== d.team ? defeatExperience(d) : 0;
+  awardExp(a, damageExp + defeatExp, defeatExp ? 'damage and defeat' : counter ? 'counterattack' : 'damage');
+  if (lethal) {
     d.dead = true;
     d.hp = 0;
     if (a.team === 'blue') {
       a.kills++;
       run.kills++;
-      awardExp(a, d);
-      if (d.weapon && Number(d.weapon.rank || 0) > 0)
+      if (d.team === 'red') recordBloodlustKill(a);
+      if (d.weapon && itemTierRank(d.weapon) > 0 && !d.weapon.illusionCopy)
         addToBag(a, d.weapon, 'defeating ' + d.name);
     } else {
       d.deathLevel = level;
@@ -175,21 +254,22 @@ function applyDamage(a, d, damage, counter = false, critical = false, triangle =
       d.weapon = null;
       d.equipment = null;
       claimEnemyWeapon(a, d);
-      log('<b>' + d.name + ' falls permanently on Level ' + level + '; carried items are lost.');
+      log('<b>' + escapeHtml(d.name) + '</b>' + (isIllusion(d) ? ' shatters; untraded loot is lost.'
+        : ' falls permanently on Level ' + level + '; carried items are lost.'));
     }
     log('<b>' + d.name + ' is defeated!</b>');
     if (d.isKing)
-      kingDefeated(d);
-    else
+      kingDefeated(d, !lightning);
+    else if (!lightning)
       checkBlockVictory();
-  } else if (!counter)
+  } else if (!counter && !lightning)
     pushOpponentOnHit(a, d);
 }
 
 // Equip a fallen unit's weapon on an enemy only if it is compatible and scores higher.
 function claimEnemyWeapon(enemy, fallen) {
   let w = fallen.weapon;
-  if (!w || !weaponCanEquip(enemy, w) || weaponScore(w) <= weaponScore(enemy.weapon)) return;
+  if (!w || w.illusionCopy || !weaponCanEquip(enemy, w) || weaponScore(w) <= weaponScore(enemy.weapon)) return;
   let old = enemy.weapon;
   enemy.weapon = clone(w);
   log('<b>' + enemy.name + '</b> takes ' + weaponIcon(w) + ' <b>' + w.name + '</b> from ' + fallen.name
@@ -198,11 +278,14 @@ function claimEnemyWeapon(enemy, fallen) {
 
 // Run the enemy phase, then restore blue actions and apply start-of-turn healing if play continues.
 async function endPlayerTurn() {
-  if (!playerPhase || locked) return;
+  if (!playerPhase || locked || tradeUnit || shopUnit) return;
   closeActionMenu();
   closeTradePanel();
   moveOrigin = null;
   healingMode = false;
+  mirrorstepMode = false;
+  grapnelMode = false;
+  chainLightningMode = false;
   selected = null;
   reachable = [];
   playerPhase = false;
@@ -230,11 +313,14 @@ async function endPlayerTurn() {
     await sleep(220);
     if (blockState !== enemyTurnBlock || locked) return;
   }
+  await checkRansReinforcements(enemyTurnBlock);
+  if (blockState !== enemyTurnBlock || locked) return;
   playerPhase = true;
   // Reset movement and action flags for the new player phase.
   alive('blue').forEach(u => {
     u.hasMoved = false;
     u.hasPerformedAction = false;
+    u.hasPerformedBonusAction = false;
   });
   healUnitsOnSettlements('blue');
   log('<b>Player Phase · Block ' + blockNumber() + ': ' + escapeHtml(currentBlock().name) + '</b>');
@@ -250,7 +336,7 @@ function takeEnemyAction(e) {
     enemyHealerTurn(e);
     return;
   }
-  let target = targets.sort((a, b) => (a.isVip === b.isVip ? 0 : a.isVip ? -1 : 1)
+  let target = targets.sort((a, b) => Number(!!b.isVip) - Number(!!a.isVip)
     || distance(e, a) - distance(e, b) || a.hp - b.hp)[0];
   if (rangeCanHit(e, target))
     enemyAttack(e, target);
@@ -288,6 +374,19 @@ function moveEnemy(e, t, allowAttack = true) {
   }
 }
 
+// Resolve and log a healer's action for either team. Passive recovery and potions use their own rules.
+function applyHealing(healer, target) {
+  const critical = Math.random() < criticalChance(healer),
+    amount = healingPower(healer) * (critical ? 2 : 1),
+    before = target.hp;
+  target.hp = Math.min(maxHitPoints(target), before + amount);
+  const restored = target.hp - before;
+  queueHealEffect(healer, target, restored);
+  log('<b>' + escapeHtml(healer.name) + '</b> heals ' + escapeHtml(target.name) + ' for <b>' + restored + '</b> HP'
+    + (critical ? ' <b>CRITICAL HEAL!</b>' : '') + '.');
+  if (restored > 0) awardExp(healer, experienceRate('experiencePerHeal', 9), 'healing');
+}
+
 // Approach and heal the most injured teammate, or advance without attacking if no ally needs help.
 function enemyHealerTurn(e) {
   let wounded = healerTargets(e);
@@ -301,22 +400,29 @@ function enemyHealerTurn(e) {
     || distance(e, a) - distance(e, b))[0];
   if (!healRangeCanHit(e, target))
     moveEnemy(e, target, false);
-  if (!target.dead && healRangeCanHit(e, target)) {
-    let amount = healingPower(e), before = target.hp;
-    target.hp = Math.min(maxHitPoints(target), target.hp + amount);
-    queueHealEffect(e, target, target.hp - before);
-    log('<b>' + e.name + '</b> heals ' + target.name + ' for <b>' + (target.hp - before) + '</b> HP.');
+  if (!target.dead && healRangeCanHit(e, target))
+    applyHealing(e, target);
+}
+
+// Resolve one attack from either side. A surviving defender earns counter damage EXP,
+// or a small participation award when they cannot retaliate.
+function resolveExchange(a, d) {
+  const hit = rollDamage(a, d);
+  applyDamage(a, d, hit.damage, false, hit.critical, hit.triangle);
+  if (d.dead) return;
+  if (rangeCanHit(d, a)) {
+    const limit = 1 + Math.min(1, unitItemStats(d).counterBonus);
+    for (let i = 0; i < limit && !a.dead && !d.dead && rangeCanHit(d, a); i++) {
+      const counter = rollDamage(d, a);
+      applyDamage(d, a, counter.damage, true, counter.critical, counter.triangle, i);
+    }
+  } else {
+    awardExp(d, experienceRate('experienceForDefending', 1), 'defending');
   }
 }
 
-// Resolve an enemy attack and a counter if the surviving defender can reach the attacker.
 function enemyAttack(a, d) {
-  let hit = rollDamage(a, d);
-  applyDamage(a, d, hit.damage, false, hit.critical, hit.triangle);
-  if (!d.dead && rangeCanHit(d, a)) {
-    let counter = rollDamage(d, a);
-    applyDamage(d, a, counter.damage, true, counter.critical, counter.triangle);
-  }
+  resolveExchange(a, d);
 }
 
 Object.assign(globalThis.BLT.combat, {

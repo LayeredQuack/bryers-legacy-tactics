@@ -7,6 +7,7 @@ function toggleSettings() {
     show = !menu.classList.contains('show');
   menu.classList.toggle('show', show);
   button.setAttribute('aria-expanded', String(show));
+  scheduleDeveloperAutoPlay();
 }
 
 // Close the menu and report its collapsed state to assistive technology.
@@ -14,8 +15,10 @@ function closeSettings() {
   let menu = document.getElementById('settingsMenu'),
     button = document.getElementById('settingsButton');
   if (menu) {
+    const wasOpen = menu.classList.contains('show');
     menu.classList.remove('show');
     button.setAttribute('aria-expanded', 'false');
+    if (wasOpen) scheduleDeveloperAutoPlay();
   }
 }
 const INFO_POPOVERS = Object.freeze({

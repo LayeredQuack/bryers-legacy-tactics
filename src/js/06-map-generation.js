@@ -542,19 +542,26 @@ function forestDef(u) {
   return terrainDefense(u);
 }
 
-// Record a visit and try to give the visiting unit the site's cached reward, or heal the unit if there is no item.
-function visitSite(u, s) {
-  if (!s || isDestroyed(s) || visited.has(siteKey(s))) return;
-  visited.add(siteKey(s));
-  log(u.name + ' visits <b>' + s.name + '</b>.');
-  let item = settlementRewardFor(s);
-  if (item) {
-    addToBag(u, item, s.name);
-  } else {
-    let heal = Math.ceil(unitMaxHp(u) * .35);
-    u.hp = Math.min(unitMaxHp(u), u.hp + heal);
-    log(s.name + ' provides supplies and restores ' + u.name + ' for <b>' + heal + ' HP</b>.');
+// All views and visit paths use the same site eligibility rule.
+function canVisitSite(site) {
+  return !!site && !['fortress', 'stronghold', 'shop', 'tavern', 'ruin'].includes(site.kind)
+    && !isDestroyed(site) && !visited.has(siteKey(site));
+}
+
+// Commit only a successful visit; a rejected reward stays cached and unclaimed.
+function visitSite(unit, site) {
+  if (!canUnitAct(unit) || site !== siteAt(unit.x, unit.y) || !canVisitSite(site)) return false;
+  const item = settlementRewardFor(site);
+  if (item && !addToBag(unit, item, site.name)) return false;
+  visited.add(siteKey(site));
+  log(escapeHtml(unit.name) + ' visits <b>' + escapeHtml(site.name) + '</b>.');
+  if (!item) {
+    const max = unitMaxHp(unit), before = unit.hp;
+    unit.hp = Math.min(max, before + Math.ceil(max * .35));
+    log(escapeHtml(site.name) + ' provides supplies and restores ' + escapeHtml(unit.name) + ' for <b>'
+      + (unit.hp - before) + ' HP</b>.');
   }
+  return true;
 }
 
 // Mark an eligible site as destroyed when an enemy reaches it and let the enemy claim a compatible upgrade from its loot.

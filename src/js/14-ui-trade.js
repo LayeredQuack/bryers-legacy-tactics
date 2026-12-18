@@ -7,13 +7,13 @@ function tradeEntries(unit) {
     entries.push({ key: 'slot:weapon', item: unit.weapon, label: 'Equipped weapon' });
   if (unit?.equipment)
     entries.push({ key: 'slot:equipment', item: unit.equipment, label: 'Equipped item' });
-  return entries;
+  return entries.filter(entry => !entry.item.illusionCopy);
 }
 
-// Render an escaped trade option for one inventory entry.
+// Keep the native dropdown text-only; it cannot display a cropped sprite reliably.
 function itemOption(entry) {
-  return '<option value="' + escapeHtml(entry.key) + '">' + escapeHtml(weaponIcon(entry.item) + ' '
-    + entry.item.name + ' — ' + entry.label) + '</option>';
+  return '<option value="' + escapeHtml(entry.key) + '">' + escapeHtml(entry.item.name + ' — ' + entry.label)
+    + '</option>';
 }
 
 // Populate the list of nearby allies and open the trade panel on the first one.
@@ -43,7 +43,7 @@ function selectedTradeItemKey(direction) {
   return document.getElementById(direction === 'give' ? 'tradeFrom' : 'tradeTo').value;
 }
 
-// Refresh both inventories and the hint about whether finishing the trade spends an action.
+// Refresh both inventories and the hint about whether the trade has spent its action.
 function renderTradePanel() {
   if (!tradeUnit) return;
   let target = tradeTargetUnit(),
@@ -56,6 +56,6 @@ function renderTradePanel() {
   let bag = tradeEntries(tradeUnit), targetBag = tradeEntries(target);
   from.innerHTML = bag.length ? bag.map(itemOption).join('') : '<option value="">(empty)</option>';
   to.innerHTML = targetBag.length ? targetBag.map(itemOption).join('') : '<option value="">(empty)</option>';
-  document.getElementById('tradeHint').textContent = tradeUsed ? 'Item moved. Select Done to spend the action.'
+  document.getElementById('tradeHint').textContent = tradeUsed ? 'Action spent. You can move more items or select Done.'
     : 'Trade any bag item, equipped weapon, or equipped item with an adjacent ally. Received items enter the recipient’s bag.';
 }

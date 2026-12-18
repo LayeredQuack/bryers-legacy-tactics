@@ -5,7 +5,7 @@ const MINI_CELL = 12;
 const MINI_COLORS = Object.freeze({
   G: '#edeedc', F: '#29583b', M: '#777c86', W: '#a8def7', B: '#c69a65',
   town: '#438b53', tavern: '#8f50a1', shop: '#4a82ba', ruin: '#646068',
-  blue: '#174be1', red: '#d52230'
+  blue: '#174be1', red: '#d52230', vip: '#28c85e'
 });
 // Castle markers match the prominent roof/stone shade in each of the existing atlases.
 const MINI_CASTLE_COLORS = Object.freeze({
@@ -88,7 +88,7 @@ function drawMiniMap(theme, sites) {
     // Leave the colored corners of a site visible when a unit occupies that tile.
     miniMapContext.fillStyle = '#ffffff';
     miniMapContext.fillRect(px + 2, py + 2, 8, 8);
-    miniMapContext.fillStyle = unit.isKing ? '#6b2d91' : MINI_COLORS[unit.team];
+    miniMapContext.fillStyle = unit.isKing ? '#6b2d91' : MINI_COLORS[unit.isVip ? 'vip' : unit.team];
     miniMapContext.fillRect(px + 3, py + 3, 6, 6);
   }
   describeMiniMap(width, height, blue, red, castle);

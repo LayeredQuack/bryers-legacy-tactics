@@ -65,7 +65,7 @@ function buyShopItem(id) {
 // Remove the selected bag item and credit its resale price to the party.
 function sellShopItem(index) {
   let u = shopUnit, item = u?.bag?.[index];
-  if (!u || !item) return;
+  if (!u || !item || item.illusionCopy) return;
   let value = resaleValue(item);
   u.bag.splice(index, 1);
   setPartyGold(partyGold() + value);
@@ -77,52 +77,64 @@ function sellShopItem(index) {
 
 // Count living blue units for recruitment limits, leaving out the temporary VIP.
 function partyCount() {
-  return alive('blue').filter(u => !u.isVip).length;
+  return alive('blue').filter(u => !u.isVip && !isIllusion(u)).length;
 }
 
-// Hire a random unit once per block if the party has room, enough gold, and a free adjacent tile.
-function recruitAtTavern() {
-  let u = shopUnit;
-  if (!u || !shopSite || shopSite.kind !== 'tavern') return;
-  let e = cfg.game?.economy || {},
-    cost = Number(e.tavernRecruitCost ?? 500),
-    max = Number(e.maxPartySize ?? 16);
-  if (blockState.recruited) {
-    log('The party may recruit only once per block.');
-    return;
+// Read the configured tavern price for eligibility checks and purchases.
+function tavernRecruitCost() {
+  return Number(cfg.game?.economy?.tavernRecruitCost ?? 500);
+}
+
+// Check the shared tavern limits without charging the party or drawing the shop panel.
+function tavernRecruitFailure(site) {
+  if (site?.kind !== 'tavern' || isDestroyed(site)) return 'There is no intact tavern here.';
+  if (blockState.recruited) return 'The party may recruit only once per block.';
+  const max = Number(cfg.game?.economy?.maxPartySize ?? 16);
+  if (partyCount() >= max) return 'The party already controls the maximum of ' + max + ' units.';
+  const cost = tavernRecruitCost();
+  if (partyGold() < cost) return 'The tavern recruiter costs ' + cost + ' gold.';
+  return null;
+}
+
+// During previews, the visitor's old square is usable once they step onto the tavern.
+function tavernRecruitLanding(site, recruit = null, departing = null) {
+  return mapSteps.map(([dx, dy]) => [site.x + dx, site.y + dy]).find(([x, y]) =>
+    openDestination(x, y, recruit) || (departing && x === departing.x && y === departing.y
+      && !terrainBlockedFor(recruit, tile(x, y))));
+}
+
+// Commit the same hire for manual play and Auto Play, independent of the shop UI.
+function hireTavernRecruit(visitor, site) {
+  if (!site || !visitor || visitor.dead || visitor.team !== 'blue' || visitor.x !== site.x || visitor.y !== site.y) return false;
+  const failure = tavernRecruitFailure(site);
+  if (failure) {
+    log(failure);
+    return false;
   }
-  if (partyCount() >= max) {
-    log('The party already controls the maximum of ' + max + ' units.');
-    return;
-  }
-  if (partyGold() < cost) {
-    log('The tavern recruiter costs ' + cost + ' gold.');
-    return;
-  }
-  let types = Object.keys(cfg.units),
-    type = pick(types),
+  const type = pick(Object.keys(cfg.units)),
     levelCap = Math.min(Number(cfg.game.maxUnitLevel || 15), Math.max(1, currentBlockCycle())),
-    recruit = makeBlue(type, 'Tavern Recruit ' + (partyCount() + 1), shopSite.x, shopSite.y);
+    name = pickRosterName('recruitNames', 'blue', 'Tavern Recruit'),
+    recruit = makeBlue(type, name, site.x, site.y);
   recruit.level = rint(1, levelCap);
   recruit.hp = unitMaxHp(recruit);
-  let spots = [
-    [shopSite.x + 1, shopSite.y],
-    [shopSite.x - 1, shopSite.y],
-    [shopSite.x, shopSite.y + 1],
-    [shopSite.x, shopSite.y - 1]
-  ],
-    landing = spots.find(p => openDestination(p[0], p[1], recruit));
+  const landing = tavernRecruitLanding(site, recruit);
   if (!landing) {
     log('No open tile beside the tavern for a recruit.');
-    return;
+    return false;
   }
-  recruit.x = landing[0];
-  recruit.y = landing[1];
+  [recruit.x, recruit.y] = landing;
   units.push(recruit);
   blockState.recruited = true;
+  const cost = tavernRecruitCost();
   setPartyGold(partyGold() - cost);
-  log('<b>' + recruit.name + '</b> joins as a Level ' + recruit.level + ' ' + stat(recruit.type).label
+  log('<b>' + escapeHtml(recruit.name) + '</b> joins as a Level ' + recruit.level + ' ' + stat(recruit.type).label
     + ' for <b>' + cost + ' gold</b>.');
+  return true;
+}
+
+// Refresh the open tavern after a successful manual hire.
+function recruitAtTavern() {
+  if (!shopUnit || shopSite?.kind !== 'tavern' || !hireTavernRecruit(shopUnit, shopSite)) return;
   renderShopPanel();
   updateUI();
   draw();

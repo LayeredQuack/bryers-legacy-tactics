@@ -2,10 +2,12 @@
 """Build 32×32 biome sheets and the unit animation atlas from the 16px sources."""
 from __future__ import annotations
 
+import argparse
 import colorsys
 from pathlib import Path
 
 from PIL import Image
+from build_weapon_icons import WEAPON_ROW_Y, add_weapon_icons, save_weapon_preview, weapon_frames
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC_BIOMES = ROOT / "src" / "assets" / "biomes"
@@ -320,9 +322,11 @@ def build_biomes():
 LEGACY_FX = ROOT / "dist" / "assets" / "sprites" / "blt-sprites.png"
 
 def copy_legacy_fx(atlas: Image.Image, old: Image.Image):
-    """Keep 16×16 weapons / effects and the 32×32 damage plate from the prior atlas."""
-    # Row 10 holds 16×16 icons packed left to right.
+    """Keep the effects strip, accepting either the current or original atlas layout."""
     fy = 10 * CELL
+    if old.height >= fy + CELL and old.width >= 208:
+        atlas.paste(old.crop((0, fy, 208, fy + CELL)), (0, fy))
+        return atlas
     slots = [
         (0, 128, 16, 16),    # sword
         (16, 128, 16, 16),   # staff
@@ -377,10 +381,9 @@ def build_unit_atlas():
     return atlas, layout
 
 
-def write_manifests(atlas: Image.Image, layout: dict):
-    # Weapons / effects sit on the final atlas row, packed at 16px.
+def write_manifests(atlas: Image.Image, layout: dict, *, include_biomes=True):
+    # The effects strip remains between the standard unit rows and the King rows.
     fy = 10 * CELL
-    sprites = []
     # Flat keys so existing drawBoardSprite('unit-warrior-blue') still works (idle 0).
     key_map = {
         "warrior": "warrior",
@@ -396,7 +399,7 @@ def write_manifests(atlas: Image.Image, layout: dict):
         "globalThis.BLT.sprites = Object.freeze({",
     ]
     anim_lines = ["globalThis.BLT.unitAnims = Object.freeze({"]
-    all_teams = ("blue", "red", "king")
+    all_teams = ("blue", "red", "king", "vip")
     for cls in CLASSES:
         anim_lines.append(f"  '{cls}': Object.freeze({{")
         for team in all_teams:
@@ -422,12 +425,9 @@ def write_manifests(atlas: Image.Image, layout: dict):
             )
             anim_lines.append("    }),")
         anim_lines.append("  }),")
+    for name, x, y, w, h in weapon_frames():
+        lines.append(f"  '{name}': Object.freeze({{ x: {x}, y: {y}, w: {w}, h: {h} }}),")
     fx = [
-        ("weapon-sword", 0),
-        ("weapon-staff", 16),
-        ("weapon-axe", 32),
-        ("weapon-lance", 48),
-        ("weapon-bow", 64),
         ("effect-arrow", 80),
         ("effect-arrow-counter", 96),
         ("effect-slash", 112),
@@ -443,6 +443,8 @@ def write_manifests(atlas: Image.Image, layout: dict):
     text = "\n".join(lines + [""] + anim_lines) + "\n"
     (ROOT / "src" / "assets" / "sprite-manifest.js").write_text(text)
     print("wrote sprite-manifest.js")
+    if not include_biomes:
+        return
 
     biome = '''/* Four interchangeable 32 px biome sheets. Structures and mountain formations include multi-tile frames. */
 const biomeUrls = {};
@@ -567,7 +569,47 @@ def add_king_rows(atlas: Image.Image, layout: dict):
             king_frames.append({"x": col * CELL, "y": dest_y, "w": CELL, "h": CELL})
         layout[f"{cls}:king"] = king_frames
         print(f"king row {cls}: y={dest_y}")
-    save_atlas(atlas)
+    return atlas, layout
+
+
+def vip_recolor(chip: Image.Image, *, spent=False) -> Image.Image:
+    """Recolor Azure enamel to emerald, keeping class art and transparency intact."""
+    out = chip.copy()
+    pixels = out.load()
+    for y in range(CELL):
+        for x in range(CELL):
+            r, g, b, alpha = pixels[x, y]
+            if not alpha:
+                continue
+            if b >= 110 and b - g >= 20 and b - r >= 38:
+                shade = (b - 110) / 145
+                r, g, b = round(18 + 88 * shade ** 2), round(86 + 159 * shade), round(47 + 69 * shade)
+            if spent:
+                # Distinguish a spent action without making the most important unit gray.
+                gray = (r * .22 + g * .48 + b * .30)
+                r, g, b = tuple(round((n * .67 + gray * .33) * .84 + 6) for n in (r, g, b))
+            pixels[x, y] = (r, g, b, alpha)
+    return out
+
+
+def add_vip_rows(atlas: Image.Image, layout: dict):
+    """Append five green rows after the weapon row; do not move any existing frame."""
+    start = WEAPON_ROW_Y // CELL + 1
+    min_height = (start + len(CLASSES)) * CELL
+    if atlas.height < min_height:
+        grown = Image.new("RGBA", (atlas.width, min_height))
+        grown.paste(atlas, (0, 0))
+        atlas = grown
+    for i, cls in enumerate(CLASSES):
+        azure = layout[f"{cls}:blue"]
+        dest = frame_slots(start + i)
+        for col, target in enumerate(dest):
+            # Spent is a muted green idle frame, not a recolor of the other teams' gray frames.
+            spent = col == IDLE_FRAMES + ATTACK_FRAMES
+            frame = azure[0 if spent else col]
+            chip = atlas.crop((frame["x"], frame["y"], frame["x"] + CELL, frame["y"] + CELL))
+            atlas.paste(vip_recolor(chip, spent=spent), (target["x"], target["y"]))
+        layout[f"{cls}:vip"] = dest
     return atlas, layout
 
 
@@ -576,6 +618,14 @@ def attachments_available() -> bool:
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--vip-only', action='store_true', help='Append VIP frames to the current atlas without rebuilding other art')
+    args = parser.parse_args()
+    if args.vip_only:
+        atlas, layout = add_vip_rows(*load_current_atlas())
+        save_atlas(atlas)
+        write_manifests(atlas, layout, include_biomes=False)
+        return
     build_biomes()
     if attachments_available():
         atlas, layout = build_unit_atlas()
@@ -588,6 +638,10 @@ def main():
         if patched:
             save_atlas(atlas)
     atlas, layout = add_king_rows(atlas, layout)
+    atlas = add_weapon_icons(atlas)
+    atlas, layout = add_vip_rows(atlas, layout)
+    save_atlas(atlas)
+    save_weapon_preview(atlas, ROOT / "docs" / "weapon-icons-preview.png")
     write_manifests(atlas, layout)
 
 

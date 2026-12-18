@@ -4,7 +4,7 @@ globalThis.BLT.saveLoad = globalThis.BLT.saveLoad || {};
 globalThis.BLT.saveLoad.moduleName = 'save-load';
 
 const SAVE_GAME_STORAGE_KEY = 'azureTacticsCampaignSaveV1';
-const SAVE_GAME_VERSION = 5;
+const SAVE_GAME_VERSION = 6;
 const SAVE_FILE_MAX_BYTES = 5 * 1024 * 1024;
 let saveFileBusy = false;
 
@@ -16,8 +16,10 @@ function safeSavedUnit(unit, config = cfg) {
   copy.equipment = copy.equipment || null;
   copy.hasMoved = !!copy.hasMoved;
   copy.hasPerformedAction = !!copy.hasPerformedAction || !!copy.acted;
+  copy.hasPerformedBonusAction = copy.hasPerformedBonusAction === true;
   delete copy.acted;
   copy.dead = !!copy.dead;
+  copy.exp = unitExperience(copy);
   return copy;
 }
 
@@ -31,7 +33,7 @@ function canSaveCampaign() {
     log('You can save during the Player Phase only.');
     return false;
   }
-  if (moveOrigin || actionUnit || tradeUnit || shopUnit || (selected && (healingMode || teleportMode))) {
+  if (moveOrigin || actionUnit || tradeUnit || shopUnit || (selected && (healingMode || teleportMode || mirrorstepMode || grapnelMode || chainLightningMode))) {
     log('Finish, cancel, or close the current action before saving.');
     return false;
   }
@@ -136,6 +138,9 @@ function requireSaveData(condition, message) {
 // Check persisted equipment records before gameplay calls item rules on them.
 function isSaveItem(item) {
   return isSaveRecord(item) && typeof item.name === 'string'
+    && (item.illusionCopy == null || typeof item.illusionCopy === 'boolean')
+    && (item.activeRelicUsedAt == null || (Number.isSafeInteger(item.activeRelicUsedAt) && item.activeRelicUsedAt > 0))
+    && (item.bonusActionUsedAt == null || (typeof item.bonusActionUsedAt === 'string' && /^\d+:\d+$/.test(item.bonusActionUsedAt)))
     && (item.stats == null || isSaveRecord(item.stats));
 }
 
@@ -188,11 +193,17 @@ function prepareCampaignSave(text) {
     'This is not a supported Bryer’s Legacy Tactics save.');
   const config = save.cfg;
   checkSavedConfig(config);
-  const savedLevel = Number(save.level ?? 1);
-  requireSaveData(Number.isSafeInteger(savedLevel) && savedLevel > 0, 'The save has an invalid block number.');
+  // Existing saves keep their custom catalog, with missing items from recent releases added.
+  for (const id of ['grapnel-bracer', 'kings-crown', 'bulwark-vambraces', 'bracelet-of-chain-lightning']) {
+    if (!config.specialItems.some(item => item.id === id)) {
+      config.specialItems.push(clone(DEFAULT_CONFIG.specialItems.find(item => item.id === id)));
+    }
+  }
   const startingLevel = Number(config.game.startingLevel ?? 1);
   requireSaveData(Number.isSafeInteger(startingLevel) && startingLevel > 0, 'The save has an invalid starting block.');
-  const campaignLevel = Math.max(startingLevel, savedLevel);
+  // An explicit checkpoint can be earlier than the configured starting block (developer test).
+  const campaignLevel = Number(save.level ?? startingLevel);
+  requireSaveData(Number.isSafeInteger(campaignLevel) && campaignLevel > 0, 'The save has an invalid block number.');
 
   // Old checkpoints can omit the generated layout and resume on their saved configuration’s static map.
   const layout = save.mapLayout ?? {
@@ -208,6 +219,8 @@ function prepareCampaignSave(text) {
       && typeof unit.name === 'string' && (unit.team === 'blue' || unit.team === 'red')
       && Number.isFinite(unit.hp) && unit.hp >= 0 && Number.isSafeInteger(unit.level) && unit.level > 0
       && (unit.dead == null || typeof unit.dead === 'boolean')
+      && (unit.illusionOwnerId == null || (typeof unit.illusionOwnerId === 'string' && unit.team === 'blue'
+        && unit.id === 'illusion:' + unit.illusionOwnerId && !unit.isVip))
       && (unit.dead || (Number.isInteger(unit.x) && Number.isInteger(unit.y) && unit.x >= 0 && unit.y >= 0
         && unit.x < savedWidth && unit.y < savedHeight))
       && (unit.bag == null || (Array.isArray(unit.bag) && unit.bag.every(isSaveItem)))
@@ -217,7 +230,10 @@ function prepareCampaignSave(text) {
     requireSaveData(restored, 'A saved unit references a class not included in the save.');
     return restored;
   });
-  requireSaveData(roster.some(unit => unit.team === 'blue' && !unit.dead), 'The save has no living player roster.');
+  requireSaveData(roster.some(unit => unit.team === 'blue' && !unit.dead && !isIllusion(unit)),
+    'The save has no living player roster.');
+  requireSaveData(roster.every(unit => !isIllusion(unit) || roster.some(owner => owner.id === unit.illusionOwnerId
+    && owner.team === 'blue' && !owner.isVip && !isIllusion(owner))), 'A saved illusion has no original unit.');
 
   const loot = save.settlementLoot ?? {};
   requireSaveData(isSaveRecord(loot) && Object.values(loot).every(id => id == null || typeof id === 'string'),
@@ -235,12 +251,20 @@ function prepareCampaignSave(text) {
     kills: 0, damage: 0, cleared: 0, gold: Math.max(0, Number(config.game.economy?.startingGold ?? 1000) || 0),
     ...save.run
   };
+  const ringHolders = roster.flatMap(unit => [unit.weapon, unit.equipment, ...(unit.bag || [])]
+    .filter(isBloodlustRing).map(ring => ({ unit, ring })));
+  requireSaveData(ringHolders.length <= 1 && ringHolders.every(({ unit, ring }) => unit.team === 'blue'
+    && !isIllusion(unit) && !ring.illusionCopy && (ring.bloodlustKills == null
+      || (Number.isInteger(ring.bloodlustKills) && ring.bloodlustKills >= 0))),
+    'The saved Ring of Bloodlust is duplicated or invalid.');
+  totals.bloodlustClaimed = totals.bloodlustClaimed === true || ringHolders.length === 1;
   const block = {
     baseId: currentId, waves: 0, turns: 0, vipId: null, strongholdCaptured: false,
     defeatedKings: [], ...save.blockState
   };
   if (!Array.isArray(block.defeatedKings)) block.defeatedKings = [];
   block.recruited = !!block.recruited;
+  block.ransDeployed = block.ransDeployed === true;
   requireSaveData([totals.kills, totals.damage, totals.cleared, totals.gold, block.waves, block.turns]
     .every(value => Number.isFinite(value) && value >= 0)
     && block.defeatedKings.every(isSaveRecord), 'The save contains invalid campaign counters.');
@@ -258,7 +282,10 @@ function prepareCampaignSave(text) {
 
 // Apply a prepared checkpoint and reset UI actions that are intentionally not saved.
 function restoreCampaignSave(save, source) {
-  cfg = save.config;
+  // Use the active config's UI policy; checkpoints do not enable developer features.
+  const allowDeveloperTools = developerToolsEnabled();
+  setDeveloperAutoPlay(false);
+  cfg = { ...save.config, game: { ...save.config.game, enableDeveloperTools: allowDeveloperTools } };
   configSource = source;
   units = save.roster;
   level = save.campaignLevel;
@@ -285,10 +312,15 @@ function restoreCampaignSave(save, source) {
   moveOrigin = null;
   healingMode = false;
   teleportMode = false;
+  mirrorstepMode = false;
+  grapnelMode = false;
+  chainLightningMode = false;
   combatEffects = [];
   hideUnitActions();
   hideTradePanel();
   hideShopPanel();
+  blockClearStatus = null;
+  dismissBlockStart();
   document.getElementById('banner').classList.remove('show');
   updateUI();
   draw();
@@ -318,7 +350,8 @@ function loadCampaignText(text, source, label) {
     log('<b>Load failed.</b> ' + escapeHtml(error.message));
     return false;
   }
-  if (!canLoadCampaign() || (!locked && !globalThis.confirm('Replace the current campaign with this save?'))) {
+  if (!canLoadCampaign() || ((!locked || blockStartPending() || currentVictoryScreen())
+    && !globalThis.confirm('Replace the current campaign with this save?'))) {
     return false;
   }
   restoreCampaignSave(save, source);

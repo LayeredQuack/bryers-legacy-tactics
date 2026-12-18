@@ -23,8 +23,8 @@ function renderShopPanel() {
     || gold < Number(cfg.game?.economy?.tavernRecruitCost ?? 500) ? 'disabled' : '')
     + ' data-action="tavern-recruit">Recruit random unit — ' + Number(cfg.game?.economy?.tavernRecruitCost
     ?? 500) + 'g</button>';
-  let sell = '<h3>Sell</h3>' + ((shopUnit.bag || []).length
-    ? shopUnit.bag.map((item, i) => '<div class="bagItem"><span>' + weaponIcon(item) + ' '
+  let sell = '<h3>Sell</h3>' + ((shopUnit.bag || []).some(item => !item.illusionCopy)
+    ? shopUnit.bag.map((item, i) => item.illusionCopy ? '' : '<div class="bagItem"><span>' + weaponIcon(item) + ' '
     + escapeHtml(item.name) + ' — ' + resaleValue(item)
     + 'g</span><button type="button" data-action="shop-sell" data-index="' + i
     + '">Sell</button></div>').join('') : '<p class="bagEmpty">No bag items to sell.</p>');

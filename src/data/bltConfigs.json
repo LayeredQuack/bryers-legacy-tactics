@@ -2,11 +2,13 @@
   "game": {
     "title": "Bryer's Legacy: Duck Duck Boom",
     "startingLevel": 1,
+    "enableDeveloperTools": true,
     "maxUnitLevel": 15,
     "startingPlayerCount": 10,
     "maxCampaignLevel": 0,
-    "experiencePerEnemyLevel": 12,
-    "experiencePerKingLevel": 28,
+    "experiencePerDamage": 1,
+    "experiencePerHeal": 9,
+    "experienceForDefending": 1,
     "enemyHpScalePerLevel": 0.14,
     "enemyDamageScaleEveryLevels": 2,
     "townWeaponChance": 0.75,
@@ -124,7 +126,7 @@
           "id": "sorcery",
           "name": "Sorcery",
           "theme": "plains",
-          "objective": "Defeat the Instructor King. Special Sorcery rewards are reserved for a later update."
+          "objective": "Defeat the Instructor King. Clock of Illusion is a featured victory reward if the party does not already have one."
         },
         {
           "id": "tactics",
@@ -351,15 +353,73 @@
       "archer",
       "heavyInfantry"
     ],
-    "enemyNames": [
-      "Hansen",
-      "Butler",
-      "Stark",
-      "Baird",
-      "Hydrick",
-      "Baird Jr.",
-      "Bulter Jr.",
-      "Morris"
+    "recruitNames": [
+      "William",
+      "John",
+      "Richard",
+      "Robert",
+      "Henry",
+      "Ralph",
+      "Thomas",
+      "Walter",
+      "Roger",
+      "Hugh",
+      "Alice",
+      "Matilda",
+      "Agnes",
+      "Margaret",
+      "Joan",
+      "Emma",
+      "Ælfric",
+      "Godric",
+      "Alwine",
+      "Godwine",
+      "Wulfric",
+      "Eadric",
+      "Leofwine",
+      "Ælfwine",
+      "Ælfsige",
+      "Eadwine",
+      "Ælfgifu",
+      "Eadgifu",
+      "Eadgyth",
+      "Leofgifu",
+      "Godgifu",
+      "Ealdgyth"
+    ],
+    "nonKingEnemyNames": [
+      "Jehan",
+      "Guillaume",
+      "Pierre",
+      "Hugues",
+      "Gautier",
+      "Henri",
+      "Raoul",
+      "Gilles",
+      "Estienne",
+      "Eudes",
+      "Jehanne",
+      "Marguerite",
+      "Marie",
+      "Ysabel",
+      "Alix",
+      "Agnès",
+      "Giovanni",
+      "Antonio",
+      "Piero",
+      "Francesco",
+      "Iacopo",
+      "Bartolomeo",
+      "Niccolò",
+      "Domenico",
+      "Lorenzo",
+      "Andrea",
+      "Caterina",
+      "Antonia",
+      "Margherita",
+      "Piera",
+      "Bartolomea",
+      "Giovanna"
     ],
     "instructors": [
       {
@@ -544,6 +604,115 @@
     "settlementLayout": "random-per-level"
   },
   "specialItems": [
+    {
+      "id": "bracelet-of-chain-lightning",
+      "name": "Bracelet of Chain Lightning",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "icon": "⚡",
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "chainLightning": true
+      },
+      "description": "Healers can spend an action to cast Chain Lightning at an enemy within 3 tiles. It jumps up to twice, each time to a different enemy within 2 tiles. Base damage is 6, then 4, then 2; no counterattacks.",
+      "saleValue": 300
+    },
+    {
+      "id": "grapnel-bracer",
+      "name": "Grapnel Bracer",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "icon": "🪝",
+      "stats": {},
+      "description": "Once per block, spend an action to pull an enemy 2–3 tiles away in the same row or column one tile toward you. Deals no damage; the destination must be legal and empty.",
+      "saleValue": 250
+    },
+    {
+      "id": "kings-crown",
+      "name": "King’s Crown",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 4,
+      "unlockTier": 4,
+      "icon": "👑",
+      "stats": {
+        "bonusAction": true
+      },
+      "description": "After your normal action, take one bonus action or one extra move each turn. Cannot be used twice in a turn by trading it.",
+      "saleValue": 350
+    },
+    {
+      "id": "bulwark-vambraces",
+      "name": "Bulwark Vambraces",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 3,
+      "unlockTier": 3,
+      "icon": "🛡️",
+      "stats": {
+        "counterBonus": 1,
+        "defenseBonus": 2
+      },
+      "description": "Reduces incoming damage by 2 (minimum 1). When able to counter, make up to two counterattacks against the same attacker.",
+      "saleValue": 300
+    },
+    {
+      "id": "ring-of-bloodlust",
+      "name": "Ring of Bloodlust",
+      "itemType": "equipment",
+      "icon": "💍",
+      "victoryOnly": true,
+      "bloodlustKills": 0,
+      "stats": {
+        "damageMinBonus": 2,
+        "damageMaxBonus": 2
+      },
+      "description": "Unique victory reward. +2 minimum and maximum damage. Each enemy defeated while equipped permanently adds +1/+1 to this ring, with no cap.",
+      "saleValue": 600,
+      "saleValues": {
+        "buy": 600,
+        "sell": 300
+      }
+    },
+    {
+      "id": "clock-of-illusion",
+      "name": "Clock of Illusion",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "⏳",
+      "victoryOnly": true,
+      "stats": {},
+      "description": "Sorcery victory relic. Once per block, leave an illusion in your place and blink to a free adjacent tile. The illusion deals half attack damage and lasts until the block ends or it is defeated.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "mirrorstep-ring",
+      "name": "Mirrorstep Ring",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "💍",
+      "stats": {},
+      "description": "Once per block, spend an action to swap with a friendly unit within 2 tiles. Both units must be able to stand on their new tiles.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
     {
       "id": "stone-staff",
       "name": "Stone Healing Staff",
@@ -2097,6 +2266,32 @@
         "buy": 625,
         "sell": 312
       }
+    },
+    {
+      "id": "clover-pendant",
+      "name": "The Clover Pendant",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "🍀",
+      "stats": { "criticalChance": 0.30 },
+      "description": "A four-leaf charm that adds 30 percentage points to critical hit and heal chance while equipped.",
+      "saleValue": 175,
+      "saleValues": { "buy": 175, "sell": 87 }
+    },
+    {
+      "id": "fortuneweavers-brooch",
+      "name": "Fortuneweaver’s Brooch",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 5,
+      "unlockTier": 5,
+      "icon": "💎",
+      "stats": { "criticalChance": 0.45 },
+      "description": "A later-tier relic that adds 45 percentage points to critical hit and heal chance while equipped.",
+      "saleValue": 475,
+      "saleValues": { "buy": 475, "sell": 237 }
     },
     {
       "id": "fateweavers-diadem",

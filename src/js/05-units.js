@@ -58,8 +58,11 @@ function maxHitPoints(u) {
 
 // Create a fresh blue unit with starter gear, an empty bag, and full HP.
 function makeBlue(type, name, x, y) {
+  // Retained recruits can have IDs above the roster length after enemies are removed.
+  let serial = units.length;
+  while (units.some(unit => unit.id === 'p' + serial)) serial++;
   let u = {
-    id: 'p' + units.length,
+    id: 'p' + serial,
     team: 'blue',
     type,
     name,
@@ -97,6 +100,7 @@ function makeEnemy(type, name, x, y, isKing = false, instructor = null) {
     x,
     y,
     level: eLevel,
+    exp: 0,
     hp: Math.ceil(base.hp * scale),
     maxHp: Math.ceil(base.hp * scale),
     weapon: null,
@@ -111,6 +115,24 @@ function makeEnemy(type, name, x, y, isKing = false, instructor = null) {
   };
   unit.weapon = enemySpawnWeapon(unit);
   return unit;
+}
+
+// Draw an unused name from a configured roster pool, or the embedded pool for older configs.
+function pickRosterName(key, team, fallback) {
+  // Names also appear in combat log text and saves, so ignore blank and markup-like entries.
+  const validNames = list => Array.isArray(list)
+    ? list.filter(name => typeof name === 'string').map(name => name.trim()).filter(name => name && !/[<>]/.test(name))
+    : [];
+  const configured = validNames(cfg.roster[key]);
+  const pool = configured.length ? configured : DEFAULT_CONFIG.roster[key];
+  const used = new Set(units.filter(unit => unit.team === team).map(unit => unit.name.toLowerCase()));
+  const available = [...new Set(pool)].filter(name => !used.has(name.toLowerCase()));
+  if (available.length) return pick(available);
+
+  // A small custom list can run out; keep subsequent recruits and reinforcements distinguishable.
+  let n = 1;
+  while (used.has((fallback + ' ' + n).toLowerCase())) n++;
+  return fallback + ' ' + n;
 }
 
 // Build the starting party from configured classes and names, with fallbacks for short lists.
@@ -163,17 +185,43 @@ function at(x, y) {
   return units.find(u => !u.dead && u.x === x && u.y === y);
 }
 
-// Award experience for a defeat and apply any earned levels and HP increases.
-function awardExp(a, d) {
-  let amount = (d.isKing ? cfg.game.experiencePerKingLevel : cfg.game.experiencePerEnemyLevel) * d.level;
-  a.exp += amount;
-  let gained = 0;
-  while (a.level < cfg.game.maxUnitLevel && a.exp >= a.level * 100) {
-    a.exp -= a.level * 100;
-    a.level++;
-    a.hp = Math.min(unitMaxHp(a), a.hp + 4);
-    gained++;
+function isIllusion(unit) {
+  return typeof unit?.illusionOwnerId === 'string';
+}
+
+function illusionOwner(unit) {
+  if (!isIllusion(unit)) return null;
+  return units.find(u => u.id === unit.illusionOwnerId && u.team === 'blue' && !isIllusion(u)) || null;
+}
+
+// Read earned EXP, including checkpoints made before enemies tracked it.
+function unitExperience(unit) {
+  const exp = Number(unit?.exp);
+  return Number.isFinite(exp) ? Math.max(0, Math.floor(exp)) : 0;
+}
+
+function experienceRate(key, fallback) {
+  const value = Number(cfg.game?.[key] ?? fallback);
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+function defeatExperience(enemy) {
+  return enemy.level + unitExperience(enemy);
+}
+
+// Enemies bank earned EXP as a defeat bonus; only Azure units advance in level.
+function awardExp(unit, amount, reason) {
+  const recipient = isIllusion(unit) ? illusionOwner(unit) : unit;
+  amount = Math.floor(amount);
+  if (!recipient || !Number.isFinite(amount) || amount <= 0) return;
+  recipient.exp = unitExperience(recipient) + amount;
+  if (recipient.team !== 'blue') return;
+  const oldLevel = recipient.level;
+  while (recipient.level < cfg.game.maxUnitLevel && recipient.exp >= recipient.level * 100) {
+    recipient.exp -= recipient.level * 100;
+    recipient.level++;
+    if (!recipient.dead) recipient.hp = Math.min(unitMaxHp(recipient), recipient.hp + 4);
   }
-  log(a.name + ' gains <b>' + amount + ' EXP</b>' + (gained ? ' and reaches Level <b>' + a.level + '</b>!' : '')
-    + '.');
+  log('<b>' + escapeHtml(recipient.name) + '</b> gains <b>' + amount + ' EXP</b> (' + reason + ')'
+    + (recipient.level > oldLevel ? ' and reaches Level <b>' + recipient.level + '</b>!' : '.'));
 }

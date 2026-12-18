@@ -1,30 +1,31 @@
 /* Phase 3, Step 12: Run Status, campaign header, board control display, and weapon triangle reference. */
 
-// Display configured weapon matchups and damage adjustments in the sidebar.
+// Render the board badge key and configured weapon matchups in the Battlefield panel.
 function renderTriangleInfo() {
   let host = document.getElementById('triangleInfo');
   if (!host) return;
+  const key = ['staff', 'axe', 'sword', 'bow', 'lance'].map(weaponType => {
+    const weapon = { weaponType };
+    return '<span>' + weaponIcon(weapon) + ' ' + escapeHtml(weaponTypeLabel(weapon)) + '</span>';
+  }).join('');
+  const legend = '<strong>Equipped Weapons</strong><div class="weaponKey">' + key + '</div>';
   let triangle = cfg.game && cfg.game.weaponTriangle,
     relationships = triangle && triangle.relationships || {};
   if (!triangle || !triangle.enabled) {
-    host.innerHTML = '<strong>Weapon Triangle</strong><div class="triangleNote">Disabled.</div>';
+    host.innerHTML = legend + '<strong>Weapon Triangle</strong><div class="triangleNote">Disabled.</div>';
     return;
   }
   let order = ['sword', 'axe', 'lance'], rows = [];
   for (let type of order) {
     let entry = relationships[type];
     if (!entry) continue;
-    let beaten = relationships[entry.beats] || {},
-      fromIcon = entry.icon || weaponIcon({ weaponType: type }),
-      toIcon = beaten.icon || weaponIcon({ weaponType: entry.beats }),
-      fromLabel = entry.label || weaponTypeLabel({ weaponType: type }),
-      toLabel = beaten.label || weaponTypeLabel({ weaponType: entry.beats });
-    rows.push('<div>' + escapeHtml(fromIcon) + ' <b>' + escapeHtml(fromLabel) + '</b> beats '
-      + escapeHtml(toIcon) + ' <b>' + escapeHtml(toLabel) + '</b></div>');
+    const from = { weaponType: type }, to = { weaponType: entry.beats };
+    rows.push('<div>' + weaponIcon(from) + ' <b>' + escapeHtml(weaponTypeLabel(from)) + '</b> beats '
+      + weaponIcon(to) + ' <b>' + escapeHtml(weaponTypeLabel(to)) + '</b></div>');
   }
   let bonus = Number(triangle.damageBonus || 0),
     description = triangle.description || ('Advantage +' + bonus + ' damage; disadvantage −' + bonus + ' damage.');
-  host.innerHTML = '<strong>Weapon Triangle</strong><div class="triangleRows">' + rows.join('')
+  host.innerHTML = legend + '<strong>Weapon Triangle</strong><div class="triangleRows">' + rows.join('')
     + '</div><div class="triangleNote">' + escapeHtml(description) + '</div>';
 }
 
@@ -39,32 +40,31 @@ function renderRunHeader() {
 
 // Refresh end-turn, unselect, and next-unit controls for the current phase.
 function renderTurnControls() {
-  let available = alive('blue').filter(u => !u.hasMoved && !u.hasPerformedAction),
+  let available = alive('blue').filter(canUnitMove),
     next = document.getElementById('nextUnit'),
     unselect = document.getElementById('unselectUnit'),
     end = document.getElementById('endTurn');
-  next.disabled = !playerPhase || locked || !available.length;
+  next.disabled = !playerPhase || locked || !!tradeUnit || !!shopUnit || !available.length;
   document.getElementById('nextUnitLabel').textContent = available.length
     ? 'Next Unit (' + available.length + ')' : 'No Units Ready';
   if (unselect)
     unselect.disabled = locked || !(selected || actionUnit || healingMode);
-  end.disabled = !playerPhase || locked;
+  end.disabled = !playerPhase || locked || !!tradeUnit || !!shopUnit;
 }
 
 // Refresh the run summary with the objective, roster, sites, King, gold, and totals.
 function renderRunStatus() {
-  let ready = mapSites().filter(s => !visited.has(siteKey(s)) && !isDestroyed(s)).length,
+  let ready = mapSites().filter(canVisitSite).length,
     ruins = destroyedSites.size;
   document.getElementById('runInfo').innerHTML = '<div class="stat"><span>Config</span><b>'
     + escapeHtml(configSource) + '</b></div><div class="stat"><span>Party Gold</span><b>' + partyGold()
     + ' g</b></div><div class="stat"><span>Block</span><b>' + blockNumber() + ' · '
     + escapeHtml(currentBlock().name) + ' · Cycle ' + currentBlockCycle()
     + '</b></div><div class="objectivePanel"><strong>Block Goal / Win Condition</strong><span>'
-    + escapeHtml(currentBlock().objective
-      || 'Defeat the enemy force.') + '</span></div><div class="stat"><span>Theme</span><b>'
+    + escapeHtml(blockObjective('Defeat the enemy force.')) + '</span></div><div class="stat"><span>Theme</span><b>'
     + escapeHtml(currentTheme().label) + '</b></div><div class="stat"><span>Difficulty Tier</span><b>'
     + (difficultyTier() + 1) + ' (every 2 levels)</b></div><div class="stat"><span>Company alive</span><b>'
-    + alive('blue').length + ' / ' + cfg.game.startingPlayerCount
+    + alive('blue').filter(u => !isIllusion(u)).length + ' / ' + cfg.game.startingPlayerCount
     + '</b></div><div class="stat"><span>Instructor King</span><b>' + (currentKing && !currentKing.dead
       ? 'Lv ' + currentKing.level : 'Defeated') + '</b></div><div class="stat"><span>Settlements</span><b class="'
     + (ready ? 'ready' : 'used') + '">' + ready + ' active · ' + ruins

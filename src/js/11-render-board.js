@@ -76,8 +76,17 @@ const boardBiomeSheets = new Map();
 
 // Load unit and biome atlases independently so missing artwork never blocks play.
 function loadBoardSprites(onReady) {
+  // CSS crops use the exact same URL as the canvas, including the embedded build.
+  if (BLT.spriteSheetUrl) {
+    const style = document.documentElement.style;
+    const sheetSize = BLT.spriteSheetSize;
+    style.setProperty('--weapon-atlas', 'url("' + BLT.spriteSheetUrl + '")');
+    style.setProperty('--weapon-sheet-w', sheetSize.width + 'px');
+    style.setProperty('--weapon-sheet-h', sheetSize.height + 'px');
+  }
   loadVerifiedBoardSheet(BLT.spriteSheetUrl, BLT.spriteSheetSize, sheet => {
     boardSpriteSheet = sheet;
+    document.documentElement.classList.add('unit-atlas-ready');
     startBoardAnimation();
     onReady();
   });
@@ -101,20 +110,20 @@ function loadVerifiedBoardSheet(url, size, accept) {
 }
 
 // Draw a valid atlas frame, optionally rotated, or return false to request fallback art.
-function drawBoardFrame(frame, x, y, width, height, angle = 0) {
+function drawBoardFrame(frame, x, y, width, height, angle = 0, target = ctx) {
   if (!boardSpriteSheet || !frame) return false;
   const { x: sx, y: sy, w, h } = frame;
   if (![sx, sy, w, h].every(Number.isInteger) || sx < 0 || sy < 0 || w <= 0 || h <= 0
     || sx + w > boardSpriteSheet.naturalWidth || sy + h > boardSpriteSheet.naturalHeight)
     return false;
   if (angle) {
-    ctx.save();
-    ctx.translate(x + width / 2, y + height / 2);
-    ctx.rotate(angle);
-    ctx.drawImage(boardSpriteSheet, sx, sy, w, h, -width / 2, -height / 2, width, height);
-    ctx.restore();
+    target.save();
+    target.translate(x + width / 2, y + height / 2);
+    target.rotate(angle);
+    target.drawImage(boardSpriteSheet, sx, sy, w, h, -width / 2, -height / 2, width, height);
+    target.restore();
   } else {
-    ctx.drawImage(boardSpriteSheet, sx, sy, w, h, x, y, width, height);
+    target.drawImage(boardSpriteSheet, sx, sy, w, h, x, y, width, height);
   }
   return true;
 }
@@ -128,28 +137,36 @@ function classAnimKey(type) {
 }
 
 function unitPalette(u) {
-  return u.isKing ? 'king' : u.team;
+  return u.isKing ? 'king' : u.isVip ? 'vip' : u.team;
 }
 
 function unitAttackProgress(u, now) {
   for (const fx of combatEffects) {
-    if (now - fx.start < 0 || now - fx.start >= fx.duration) continue;
+    if (fx.kind === 'lightning' || now - fx.start < 0 || now - fx.start >= fx.duration) continue;
     if (Math.floor(fx.sx / S) === u.x && Math.floor(fx.sy / S) === u.y)
       return (now - fx.start) / fx.duration;
   }
   return null;
 }
 
+function unitAnimations(u) {
+  const variants = globalThis.BLT.unitAnims?.[classAnimKey(u.type)];
+  return variants?.[unitPalette(u)] || variants?.[u.team];
+}
+
+function unitIdleFrames(u) {
+  return unitAnimations(u)?.idle;
+}
+
 function unitAnimFrame(u, now) {
-  const anims = globalThis.BLT.unitAnims?.[classAnimKey(u.type)]?.[unitPalette(u)]
-    || globalThis.BLT.unitAnims?.[classAnimKey(u.type)]?.[u.team];
+  const anims = unitAnimations(u);
   if (!anims) return null;
   const attacking = unitAttackProgress(u, now);
   if (attacking != null && anims.attack?.length)
     return anims.attack[Math.min(anims.attack.length - 1, Math.floor(attacking * anims.attack.length))];
-  // Grey and freeze only after the unit spends its action. A moved unit that can still
-  // attack, heal, trade, or wait keeps its team color and idle bob.
-  if (u.hasPerformedAction) return anims.wait || anims.idle?.[0];
+  // Use the spent frame only after actions are exhausted. A unit that can still act
+  // keeps its palette and idle bob, including the VIP’s green and Crown bonus actions.
+  if (u.hasPerformedAction && !bonusActionAvailable(u)) return anims.wait || anims.idle?.[0];
   const idle = anims.idle;
   if (!idle?.length) return null;
   return idle[Math.floor(now / 220) % idle.length];
@@ -182,7 +199,22 @@ function draw(now) {
       ctx.fillStyle = 'rgba(255,214,77,.45)';
       ctx.fillRect(x * S + 2, y * S + 2, S - 4, S - 4);
     }
-    if (healingMode) {
+    if (chainLightningMode) {
+      ctx.fillStyle = 'rgba(106,198,255,.64)';
+      for (const enemy of chainLightningTargets(selected)) {
+        ctx.fillRect(enemy.x * S + 2, enemy.y * S + 2, S - 4, S - 4);
+      }
+    } else if (grapnelMode) {
+      for (const enemy of grapnelTargets(selected)) {
+        ctx.fillStyle = 'rgba(255,157,87,.64)';
+        ctx.fillRect(enemy.x * S + 2, enemy.y * S + 2, S - 4, S - 4);
+      }
+    } else if (mirrorstepMode) {
+      for (const ally of mirrorstepTargets(selected)) {
+        ctx.fillStyle = 'rgba(186,128,255,.65)';
+        ctx.fillRect(ally.x * S + 2, ally.y * S + 2, S - 4, S - 4);
+      }
+    } else if (healingMode) {
       for (const friend of woundedAlliesInHealRange(selected)) {
         ctx.fillStyle = 'rgba(76,219,194,.45)';
         ctx.fillRect(friend.x * S + 2, friend.y * S + 2, S - 4, S - 4);
@@ -197,11 +229,6 @@ function draw(now) {
   for (const u of units)
     if (!u.dead)
       drawUnit(u, now);
-  if (selected && !selected.dead) {
-    ctx.strokeStyle = healingMode ? '#71ffe0' : '#ffe766';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(selected.x * S + 1.5, selected.y * S + 1.5, S - 3, S - 3);
-  }
   drawCombatEffects(now);
   drawMiniMap(theme, sites);
 }
@@ -287,11 +314,19 @@ function drawBiomeFrame(sheet, name, x, y, width, height, variant = 0) {
 }
 
 // Cover the tile with ground or water, then add its forest, mountain, or bridge overlay.
-function drawBiomeTerrain(sheet, code, x, y) {
+function drawBiomeTerrain(sheet, code, x, y, theme) {
   const px = x * S, py = y * S;
   const water = code === 'B' || code === 'W';
   const ground = water ? 'water' : 'ground';
-  if (!drawBiomeFrame(sheet, ground, px, py, S, S, biomeVariant(x, y, water ? 3 : 4))) return false;
+  let variant;
+  if (!water && theme === 'desert') {
+    // Clean sand takes nine of twelve slots; a few rippled tiles break up the open dunes.
+    const roll = biomeVariant(x, y, 12);
+    variant = roll < 9 ? 0 : roll - 8;
+  } else {
+    variant = biomeVariant(x, y, water ? 3 : 4);
+  }
+  if (!drawBiomeFrame(sheet, ground, px, py, S, S, variant)) return false;
   if (code === 'F') drawBiomeFrame(sheet, 'forest', px, py, S, S, biomeVariant(x, y, 2, 11));
   if (code === 'B') {
     const waterAt = (cx, cy) => mapInBounds(cx, cy) && ['W', 'B'].includes(tile(cx, cy));
@@ -355,7 +390,7 @@ function drawMountainMasses(sheet) {
 // Paint one terrain cell before the shared mountain, grid, and settlement layers.
 function drawTile(x, y, theme, biome) {
   const code = tile(x, y);
-  if (!drawBiomeTerrain(biome, code, x, y)) drawLegacyTerrain(code, x, y, theme);
+  if (!drawBiomeTerrain(biome, code, x, y, theme)) drawLegacyTerrain(code, x, y, theme);
 }
 
 // Retain the previous atlas and drawn fallback for old themes or missing biome files.
@@ -513,28 +548,46 @@ function drawSettlementAnchor(site, biome) {
   }
 }
 
-// Use the equipped weapon icon or a stable starter icon without rerolling during redraws.
-function boardWeaponIcon(u) {
-  // A redraw must not consume the random roll used to equip new units.
-  const weapon = u.weapon || allItems().find(item => isWeapon(item) && item.isStartingWeapon
-    && Array.isArray(item.allowedTypes) && item.allowedTypes.includes(u.type));
-  return weapon ? weaponIcon(weapon) : '⚔️';
+const boardWeaponAbbrev = Object.freeze({ staff: 'St', axe: 'Ax', sword: 'Sw', bow: 'Bo', lance: 'La' });
+
+// Draw the compact bottom-left weapon badge and return the space it reserves from the HP bar.
+function drawUnitWeaponBadge(u, px, py) {
+  const frame = weaponSpriteFrame(u.weapon, true);
+  if (!frame) return 0;
+  const { w, h } = frame;
+  const x = px, y = py + S - h;
+  // One translucent backing, without an outer border or an inset around the icon.
+  ctx.fillStyle = 'rgba(255,242,204,.5)';
+  ctx.fillRect(x, y, w, h);
+  if (!drawBoardFrame(frame, x, y, w, h)) {
+    // With no atlas, keep the type legible without substituting an emoji.
+    ctx.save();
+    ctx.fillStyle = '#17233a';
+    ctx.font = 'bold 7px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(boardWeaponAbbrev[weaponType(u.weapon)] || '?', x + w / 2, y + h / 2, w);
+    ctx.restore();
+  }
+  return w;
 }
 
 // Paint a unit at 32×32: idle bob while ready, attack frames in combat,
-// grey wait only after the action is spent. Kings use royal-purple class sprites.
+// muted wait after the action is spent. Kings are purple; the escort VIP is green.
 function drawUnit(u, now = effectClock()) {
   const px = u.x * S, py = u.y * S;
   const cx = px + S / 2, cy = py + S / 2;
-  const col = u.isKing ? '#6b2d91' : u.team === 'blue' ? '#2867bf' : '#be3b42';
+  const col = u.isKing ? '#6b2d91' : u.isVip ? '#16834b' : u.team === 'blue' ? '#2867bf' : '#be3b42';
   const frame = unitAnimFrame(u, now);
+  ctx.save();
+  if (isIllusion(u)) ctx.globalAlpha = .64;
   const drew = drawBoardFrame(frame, px, py, S, S)
     || drawBoardSprite('unit-' + classAnimKey(u.type) + '-' + unitPalette(u), px, py, S, S)
     || drawBoardSprite('unit-' + classAnimKey(u.type) + '-' + u.team, px, py, S, S);
   if (!drew) {
     ctx.beginPath();
     ctx.arc(cx, cy, 10, 0, Math.PI * 2);
-    ctx.fillStyle = u.isKing ? '#c9a0ff' : '#fff4d2';
+    ctx.fillStyle = u.isKing ? '#c9a0ff' : u.isVip ? '#b5f7c5' : '#fff4d2';
     ctx.fill();
     ctx.lineWidth = 3;
     ctx.strokeStyle = col;
@@ -545,8 +598,42 @@ function drawUnit(u, now = effectClock()) {
     ctx.fillStyle = '#17233a';
     ctx.fillText(icon(u), cx, cy + 1);
   }
+  ctx.restore();
+  if (isIllusion(u)) {
+    ctx.fillStyle = '#d5b5ff';
+    ctx.beginPath();
+    ctx.moveTo(px + S - 6, py + 2);
+    ctx.lineTo(px + S - 2, py + 6);
+    ctx.lineTo(px + S - 6, py + 10);
+    ctx.lineTo(px + S - 10, py + 6);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Keep the selection outline under the tile-edge badge so it cannot obscure the glyph.
+  if (u === selected && !u.dead) {
+    ctx.strokeStyle = healingMode ? '#71ffe0' : '#ffe766';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(px + 1.5, py + 1.5, S - 3, S - 3);
+  }
+  if (u.isVip) {
+    // A gold shield identifies the escort even on green terrain or without color cues.
+    const x = px + S - 8, y = py + 1;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 7, y);
+    ctx.lineTo(x + 7, y + 5);
+    ctx.lineTo(x + 3.5, y + 8);
+    ctx.lineTo(x, y + 5);
+    ctx.closePath();
+    ctx.fillStyle = '#ffdb78';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#2d291d';
+    ctx.stroke();
+  }
+  const badgeSpace = drawUnitWeaponBadge(u, px, py);
   const max = u.team === 'blue' ? unitMaxHp(u) : u.maxHp;
-  const barX = px + 2, barY = py + S - 5, barW = S - 4, barH = 3;
+  const barX = px + 2 + badgeSpace, barY = py + S - 5, barW = S - 4 - badgeSpace, barH = 3;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
   ctx.fillStyle = '#1a1a1a';
@@ -585,7 +672,22 @@ function drawCombatEffects(now = effectClock()) {
     const ranged = fx.kind === 'arrow', size = ranged ? 16 : 18;
     const key = (ranged ? 'effect-arrow' : 'effect-slash') + (fx.counter ? '-counter' : '');
     const cx = Math.round(ranged ? ex : fx.tx), cy = Math.round(ranged ? ey : fx.ty);
-    if (!drawBoardSprite(key, cx - size / 2, cy - size / 2, size, size, angle)) {
+    if (fx.kind === 'lightning') {
+      const dx = fx.tx - fx.sx, dy = fx.ty - fx.sy, length = Math.hypot(dx, dy) || 1;
+      ctx.beginPath();
+      ctx.moveTo(fx.sx, fx.sy);
+      for (let i = 1; i < 6; i++) {
+        const t = i / 6, zigzag = (i % 2 ? 1 : -1) * (3 + 3 * fade);
+        ctx.lineTo(fx.sx + dx * t - dy / length * zigzag, fx.sy + dy * t + dx / length * zigzag);
+      }
+      ctx.lineTo(fx.tx, fx.ty);
+      ctx.strokeStyle = '#488fff';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.strokeStyle = '#d9f7ff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (!drawBoardSprite(key, cx - size / 2, cy - size / 2, size, size, angle)) {
       ctx.beginPath();
       ctx.moveTo(fx.sx, fx.sy);
       ctx.lineTo(ex, ey);

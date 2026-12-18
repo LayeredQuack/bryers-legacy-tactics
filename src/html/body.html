@@ -15,6 +15,8 @@
             <button type="button" data-action="settings-download-save">Download Save Copy</button>
             <button type="button" data-action="settings-load-browser">Load Browser Save (Legacy)</button>
             <button type="button" data-action="settings-config">Load Config File</button>
+            <button id="developerToolsMenuItem" type="button" data-action="settings-developer-tools"
+              aria-haspopup="dialog" aria-controls="developerToolsDialog" hidden>Developer Tools</button>
             <details class="viewport-settings">
               <summary>Battlefield Size</summary>
               <div class="viewport-inputs">
@@ -32,6 +34,7 @@
               <p id="viewSizeHelp">Leave a field blank for Auto. Width fits the space next to the sidebar.</p>
               <button type="button" data-action="settings-reset-view">Reset Battlefield Size</button>
             </details>
+            <div class="settingsVersion">Version: @@GAME_VERSION@@</div>
           </div>
         </div>
       </div>
@@ -126,6 +129,7 @@
             <ul id="miniMapLegend" class="minimap-legend" aria-label="Mini Map legend">
               <li><span data-mini-key="blue" class="minimap-key unit" aria-hidden="true"></span>Azure unit</li>
               <li><span data-mini-key="red" class="minimap-key unit" aria-hidden="true"></span>Crimson unit</li>
+              <li><span data-mini-key="vip" class="minimap-key unit" aria-hidden="true"></span>Protected VIP</li>
               <li><span data-mini-key="F" class="minimap-key" aria-hidden="true"></span>Trees</li>
               <li><span data-mini-key="M" class="minimap-key" aria-hidden="true"></span>Mountain</li>
               <li><span data-mini-key="W" class="minimap-key water" aria-hidden="true"></span>Water</li>
@@ -169,13 +173,12 @@
           </div>
           <div class="popover-body">
             <div class="legend"><span><i class="dot" style="background:#2867bf"></i>Azure company</span><span><i
-                  class="dot" style="background:#be3b42"></i>Crimson enemy</span><span>♛ King: crown + class /
-                weapon</span><span>✚ Healer: restores allies</span><span>🏠 / 🏰 Visit once</span><span>🌲 Forest: −1
+                  class="dot" style="background:#be3b42"></i>Crimson enemy</span><span>Royal-purple sprite: King</span><span>Green sprite with gold shield: VIP</span><span>✚ Healer: restores allies</span><span>🏠 / 🏰 Visit once</span><span>🌲 Forest: −1
                 damage</span><span>🏰 Castle: −2 damage</span><span>🏘 / 🏰 start turn: +15% HP</span><span>🏯
                 Stronghold: capture objective</span><span>⛰ / 🌊 require gear</span></div>
-            <div id="triangleInfo" class="triangleInfo" aria-label="Weapon triangle"></div>
-            <p class="help">Center icon = unit class; lower-right icon = equipped weapon. Click a tile or any unit to
-              inspect it. Right-click a blue unit with an action remaining to choose Attack, Heal, Trade, Visit, or Wait
+            <div id="triangleInfo" class="triangleInfo" aria-label="Weapon icons and triangle"></div>
+            <p class="help">The bottom-left badge, beside the HP bar, shows the unit’s equipped weapon. Click a tile or
+              any unit to inspect it. Right-click a blue unit with an action remaining to choose Attack, Heal, Trade, Visit, or Wait
               without moving. After moving a blue unit, choose Attack, Trade, Shop, Visit, Undo Move, or Wait. Potions
               can be used from a unit bag as that unit’s turn action. Trade appears only beside an ally; Visit appears
               only on an unvisited active settlement. Mountains require climbing boots and protect occupants from melee
@@ -192,14 +195,18 @@
           <div id="unitInfo" class="muted">Loading roster…</div>
           <div id="actionMenu" class="contextMenu selectedActions" hidden aria-live="polite">
             <h3 id="actionMenuTitle">Unit Actions</h3>
-            <p class="contextHint">Choose the unit's post-move action.</p>
+            <p class="contextHint" id="actionMenuHint">Choose the unit's post-move action.</p>
             <button id="actionAttack" type="button" data-action="attack">Attack</button>
             <button id="actionHeal" type="button" data-action="heal">Heal Ally</button>
+            <button id="actionChainLightning" type="button" data-action="chain-lightning" hidden>Chain Lightning</button>
             <button id="actionTrade" type="button" data-action="trade-open">Trade</button>
             <button id="actionTeleport" type="button" data-action="teleport">Teleport to Ally</button>
+            <button id="actionMirrorstep" type="button" data-action="mirrorstep" hidden>Mirrorstep</button>
+            <button id="actionIllusion" type="button" data-action="create-illusion" hidden>Create Illusion</button>
             <button id="actionShop" type="button" data-action="shop-open">Shop</button>
             <button id="actionVisit" type="button" data-action="visit">Visit Settlement</button>
             <button id="actionUndo" type="button" data-action="undo">Undo Move</button>
+            <button id="actionGrapnel" type="button" data-action="grapnel" hidden>Grapnel Pull</button>
             <button id="actionWait" type="button" data-action="wait">Wait</button>
           </div>
         </section>
@@ -230,6 +237,40 @@
         </section>
       </aside>
     </main>
+    <dialog id="developerToolsDialog" class="developer-dialog" aria-labelledby="developerToolsTitle">
+      <div class="developer-heading">
+        <h2 id="developerToolsTitle">Developer Tools</h2>
+        <button id="developerToolsClose" type="button" aria-label="Close Developer Tools">×</button>
+      </div>
+      <form id="developerToolsForm">
+        <label class="developer-round" for="developerRound">Round Selector
+          <input id="developerRound" type="number" min="1" step="1" value="1" required autofocus>
+        </label>
+        <div id="developerBlocks"></div>
+        <div id="developerAutoPlay"></div>
+        <p class="developer-note" id="developerAutoPlayHint">When ON, blue units act automatically after this window closes.</p>
+        <p class="developer-note">Starting a test block replaces the current run with a fresh roster. Save your campaign first if you want to return to it.</p>
+        <button id="developerStart" type="submit">Start Test Block</button>
+      </form>
+    </dialog>
+    <dialog id="characterDialog" class="character-dialog" aria-labelledby="characterDialogSpeaker" aria-describedby="characterDialogLine">
+      <div class="character-dialog-layout">
+        <figure class="character-dialog-stage"><canvas id="characterDialogPortrait" width="256" height="256" aria-hidden="true"></canvas></figure>
+        <section class="character-dialog-panel">
+          <p class="character-dialog-kicker" id="characterDialogLabel">Character Dialogue</p>
+          <h2 class="character-dialog-speaker" id="characterDialogSpeaker"></h2>
+          <p class="character-dialog-line" id="characterDialogLine"></p>
+          <form method="dialog"><button type="submit" autofocus>Continue</button></form>
+        </section>
+      </div>
+    </dialog>
+    <dialog id="ransArrivalDialog" class="rans-arrival-dialog" aria-labelledby="ransArrivalTitle" aria-describedby="ransArrivalDetail">
+      <header class="rans-arrival-header">
+        <h2 id="ransArrivalTitle">RANS · Eastern Approach</h2><p id="ransArrivalDetail"></p>
+      </header>
+      <canvas id="ransArrivalBoard" aria-label="Enemy reinforcements entering from the right edge of the battlefield"></canvas>
+      <form method="dialog"><button type="submit" autofocus>Skip March</button></form>
+    </dialog>
     <!-- Shared by the Settings menu and startup configuration loader. Keep this input in the document. -->
     <input id="campaignSaveFile" type="file" accept=".json,application/json" hidden aria-hidden="true">
     <input id="configFile" type="file" accept=".json,application/json" hidden aria-hidden="true">

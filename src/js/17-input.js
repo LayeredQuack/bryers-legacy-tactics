@@ -3,7 +3,10 @@
 // Handle right-click inspection or open actions for an eligible blue unit without moving it.
 function onContextMenu(e) {
   e.preventDefault();
-  if (locked || !playerPhase) return;
+  if (locked || !playerPhase || tradeUnit || shopUnit) return;
+  mirrorstepMode = false;
+  grapnelMode = false;
+  chainLightningMode = false;
   let r = C.getBoundingClientRect(),
     x = Math.floor((e.clientX - r.left) * C.width / r.width / S),
     y = Math.floor((e.clientY - r.top) * C.height / r.height / S),
@@ -19,7 +22,7 @@ function onContextMenu(e) {
     draw();
     return;
   }
-  if (u.team !== 'blue' || u.hasPerformedAction) {
+  if (!canUnitAct(u)) {
     selected = null;
     reachable = [];
     healingMode = false;
@@ -36,7 +39,7 @@ function onContextMenu(e) {
   closeTradePanel();
   selected = u;
   inspected = u;
-  reachable = [];
+  reachable = bonusActionAvailable(u) ? getReach(u) : [];
   nextUnitCursor = alive('blue').indexOf(u);
   openActionMenu(u);
   updateUI();
@@ -45,11 +48,23 @@ function onContextMenu(e) {
 
 // Translate a canvas click into a tile, then resolve targeting, inspection, selection, or movement.
 function onClick(e) {
-  if (locked) return;
+  if (locked || tradeUnit || shopUnit) return;
   let r = C.getBoundingClientRect(),
     x = Math.floor((e.clientX - r.left) * C.width / r.width / S),
     y = Math.floor((e.clientY - r.top) * C.height / r.height / S),
     u = at(x, y);
+  if (playerPhase && chainLightningMode) {
+    if (!castChainLightning(selected, u)) log('Choose a highlighted enemy or press Esc to cancel Chain Lightning.');
+    return;
+  }
+  if (playerPhase && grapnelMode) {
+    if (!grapnelPull(selected, u)) log('Choose a highlighted enemy or press Esc to cancel Grapnel.');
+    return;
+  }
+  if (playerPhase && mirrorstepMode) {
+    if (!mirrorstepSwap(selected, u)) log('Choose a highlighted ally or press Esc to cancel Mirrorstep.');
+    return;
+  }
   if (playerPhase && teleportMode && selected && u?.team === 'blue' && u !== selected) {
     teleportToAlly(selected, u);
     return;
@@ -59,7 +74,7 @@ function onClick(e) {
     healUnit(selected, u);
     return;
   }
-  if (playerPhase && selected && u?.team === 'red' && rangeCanHit(selected, u)) {
+  if (canUnitAct(selected) && u?.team === 'red' && rangeCanHit(selected, u)) {
     closeActionMenu();
     closeTradePanel();
     healingMode = false;
@@ -73,10 +88,10 @@ function onClick(e) {
     inspected = u;
     closeActionMenu();
     closeTradePanel();
-    if (playerPhase && !u.hasPerformedAction) {
+    if (canUnitAct(u)) {
       selected = u;
       nextUnitCursor = alive('blue').indexOf(u);
-      if (u.hasMoved) {
+      if (!canUnitMove(u)) {
         reachable = [];
         openActionMenu(u);
       } else {
@@ -103,7 +118,24 @@ function onClick(e) {
     draw();
     return;
   }
-  if (playerPhase && selected && reachable.some(p => p[0] === x && p[1] === y)) {
+  if (canUnitMove(selected) && reachable.some(p => p[0] === x && p[1] === y) && openDestination(x, y, selected)) {
+    if (bonusActionAvailable(selected)) {
+      const actor = selected;
+      [actor.x, actor.y] = [x, y];
+      actor.hasMoved = true;
+      spendUnitAction(actor);
+      moveOrigin = null;
+      inspected = actor;
+      selected = null;
+      reachable = [];
+      closeActionMenu();
+      captureStronghold(actor);
+      if (isBladeBlock() && blockState.strongholdCaptured) checkBlockVictory();
+      log('<b>' + escapeHtml(actor.name) + '</b> spends the bonus action to move.');
+      updateUI();
+      draw();
+      return;
+    }
     moveOrigin = { unit: selected, x: selected.x, y: selected.y };
     selected.x = x;
     selected.y = y;
@@ -134,6 +166,7 @@ function dispatchInputAction(button) {
     case 'map-detail': return setBattlefieldView(false);
     case 'map-overview': return setBattlefieldView(true);
     case 'settings-toggle': return toggleSettings();
+    case 'settings-developer-tools': return openDeveloperTools();
     case 'settings-reset-view': return resetBattlefieldSize();
     case 'settings-save-as':
       closeSettings();
@@ -159,6 +192,10 @@ function dispatchInputAction(button) {
     case 'heal': return chooseHeal();
     case 'trade-open': return openTrade();
     case 'teleport': return chooseTeleport();
+    case 'mirrorstep': return chooseMirrorstep();
+    case 'grapnel': return chooseGrapnel();
+    case 'chain-lightning': return chooseChainLightning();
+    case 'create-illusion': return chooseIllusion();
     case 'shop-open': return openShop();
     case 'visit': return chooseVisit();
     case 'undo': return chooseUndo();
@@ -172,7 +209,12 @@ function dispatchInputAction(button) {
       if (itemId) return buyShopItem(itemId);
       return;
     case 'tavern-recruit': return recruitAtTavern();
-    case 'campaign-continue': return nextLevel();
+    case 'block-begin': return beginBlock();
+    case 'victory-reward-select':
+      if (/^[0-2]$/.test(index)) return selectVictoryReward(Number(index));
+      return;
+    case 'victory-reward-claim': return confirmVictoryReward();
+    case 'victory-reward-skip': return skipVictoryReward();
     case 'campaign-restart': return newGame();
     case 'bag-equip':
     case 'bag-use':
@@ -204,6 +246,7 @@ function onInputChange(event) {
   if (event.target.id === 'viewWidth') return setBattlefieldDimension('width', event.target.value);
   if (event.target.id === 'viewHeight') return setBattlefieldDimension('height', event.target.value);
   if (event.target.id === 'tradeTarget') return renderTradePanel();
+  if (event.target.id === 'victoryRecipient') return syncVictoryClaimButton();
   if (event.target.id === 'campaignSaveFile') return loadCampaignFile(event);
   if (event.target.id === 'configFile') return loadConfigFile(event);
 }
@@ -212,13 +255,14 @@ const CONTROL_SHORTCUTS = Object.freeze({ n: 'nextUnit', u: 'unselectUnit', d: '
 
 // Route keyboard shortcuts through the same controls as clicks; never intercept typing.
 function onInputKeydown(event) {
-  if (event.defaultPrevented || event.isComposing) return;
+  if (event.defaultPrevented || event.isComposing || developerDialog.open
+    || characterDialog.open || ransArrivalDialog.open) return;
   if (event.key === 'Escape') {
     if (document.getElementById('settingsMenu').classList.contains('show')) {
       closeSettings();
       document.getElementById('settingsButton').focus({ preventScroll: true });
       event.preventDefault();
-    } else if (closeInfoPopover()) {
+    } else if (cancelMirrorstep() || cancelGrapnel() || cancelChainLightning() || closeInfoPopover()) {
       event.preventDefault();
     }
     return;
