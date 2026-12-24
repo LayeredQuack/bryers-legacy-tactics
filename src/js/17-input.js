@@ -1,292 +1,210 @@
-/* Canvas input, delegated action buttons, and keyboard shortcuts. */
+/* Mouse, keyboard, and button input. One click selects, moves, and attacks; Escape or right-click goes back one step. */
 
-// Handle right-click inspection or open actions for an eligible blue unit without moving it.
-function onContextMenu(e) {
-  e.preventDefault();
-  if (locked || !playerPhase || tradeUnit || shopUnit) return;
-  mirrorstepMode = false;
-  grapnelMode = false;
-  chainLightningMode = false;
-  let r = C.getBoundingClientRect(),
-    x = Math.floor((e.clientX - r.left) * C.width / r.width / S),
-    y = Math.floor((e.clientY - r.top) * C.height / r.height / S),
-    u = at(x, y);
-  if (!u) {
-    selected = null;
-    reachable = [];
-    healingMode = false;
-    closeActionMenu();
-    closeTradePanel();
-    inspected = { kind: 'tile', x, y };
-    updateUI();
-    draw();
-    return;
-  }
-  if (!canUnitAct(u)) {
-    selected = null;
-    reachable = [];
-    healingMode = false;
-    closeActionMenu();
-    closeTradePanel();
-    inspected = u;
-    updateUI();
-    draw();
-    return;
-  }
-  if (moveOrigin && moveOrigin.unit !== u)
-    moveOrigin = null;
-  healingMode = false;
-  closeTradePanel();
-  selected = u;
-  inspected = u;
-  reachable = bonusActionAvailable(u) ? getReach(u) : [];
-  nextUnitCursor = alive('blue').indexOf(u);
-  openActionMenu(u);
-  updateUI();
-  draw();
+const DRAG_START = 6;
+let dragging = null, dragged = false;
+
+function tileFromEvent(event) {
+  const box = C.getBoundingClientRect(), x = Math.floor((event.clientX - box.left) / box.width * W), y = Math.floor((event.clientY - box.top) / box.height * H);
+  return mapInBounds(x, y) ? { x, y } : null;
 }
 
-// Translate a canvas click into a tile, then resolve targeting, inspection, selection, or movement.
-function onClick(e) {
-  if (locked || tradeUnit || shopUnit) return;
-  let r = C.getBoundingClientRect(),
-    x = Math.floor((e.clientX - r.left) * C.width / r.width / S),
-    y = Math.floor((e.clientY - r.top) * C.height / r.height / S),
-    u = at(x, y);
-  if (playerPhase && chainLightningMode) {
-    if (!castChainLightning(selected, u)) log('Choose a highlighted enemy or press Esc to cancel Chain Lightning.');
-    return;
-  }
-  if (playerPhase && grapnelMode) {
-    if (!grapnelPull(selected, u)) log('Choose a highlighted enemy or press Esc to cancel Grapnel.');
-    return;
-  }
-  if (playerPhase && mirrorstepMode) {
-    if (!mirrorstepSwap(selected, u)) log('Choose a highlighted ally or press Esc to cancel Mirrorstep.');
-    return;
-  }
-  if (playerPhase && teleportMode && selected && u?.team === 'blue' && u !== selected) {
-    teleportToAlly(selected, u);
-    return;
-  }
-  if (playerPhase && healingMode && selected && u?.team === 'blue' && u !== selected
-    && healRangeCanHit(selected, u)) {
-    healUnit(selected, u);
-    return;
-  }
-  if (canUnitAct(selected) && u?.team === 'red' && rangeCanHit(selected, u)) {
-    closeActionMenu();
-    closeTradePanel();
-    healingMode = false;
-    attack(selected, u);
-    return;
-  }
-  if (u?.team === 'blue') {
-    if (moveOrigin && moveOrigin.unit !== u)
-      moveOrigin = null;
-    healingMode = false;
-    inspected = u;
-    closeActionMenu();
-    closeTradePanel();
-    if (canUnitAct(u)) {
-      selected = u;
-      nextUnitCursor = alive('blue').indexOf(u);
-      if (!canUnitMove(u)) {
-        reachable = [];
-        openActionMenu(u);
-      } else {
-        reachable = getReach(u);
-        openActionMenu(u);
-      }
-    } else {
-      selected = null;
-      reachable = [];
-    }
-    updateUI();
-    draw();
-    return;
-  }
-  if (u?.team === 'red') {
-    moveOrigin = null;
-    healingMode = false;
-    inspected = u;
-    selected = null;
-    reachable = [];
-    closeActionMenu();
-    closeTradePanel();
-    updateUI();
-    draw();
-    return;
-  }
-  if (canUnitMove(selected) && reachable.some(p => p[0] === x && p[1] === y) && openDestination(x, y, selected)) {
-    if (bonusActionAvailable(selected)) {
-      const actor = selected;
-      [actor.x, actor.y] = [x, y];
-      actor.hasMoved = true;
-      spendUnitAction(actor);
-      moveOrigin = null;
-      inspected = actor;
-      selected = null;
-      reachable = [];
-      closeActionMenu();
-      captureStronghold(actor);
-      if (isBladeBlock() && blockState.strongholdCaptured) checkBlockVictory();
-      log('<b>' + escapeHtml(actor.name) + '</b> spends the bonus action to move.');
+function boardReady() {
+  return !!mapLayout && !locked && !tradeUnit && !shopUnit && !boardBusy() && !dialogueOpen();
+}
+
+// Resolve a click or Enter on a tile, in the order a player expects.
+async function activateTile(x, y) {
+  if (!boardReady()) return;
+  const u = at(x, y);
+  if (!playerPhase) return inspectAt(x, y);
+  if (targeting) {
+    if (u && targeting.targets.includes(u)) {
+      resolveTarget(u);
       updateUI();
       draw();
-      return;
-    }
-    moveOrigin = { unit: selected, x: selected.x, y: selected.y };
-    selected.x = x;
-    selected.y = y;
-    selected.hasMoved = true;
-    captureStronghold(selected);
-    reachable = [];
-    inspected = selected;
-    openActionMenu(selected);
-    updateUI();
-    draw();
+    } else stepBack();
     return;
   }
-  selected = null;
-  reachable = [];
-  healingMode = false;
-  closeActionMenu();
-  closeTradePanel();
-  inspected = { kind: 'tile', x, y };
-  updateUI();
+  if (selected) {
+    if (u === selected) return void (actionUnit ? stepBack() : canUnitAct(u) ? openActionMenu(u) : clearSelection(u), updateUI(), draw());
+    if (u?.team === 'red' && await attackFromBestTile(u)) return;
+    if (!u && !actionUnit && reachable.some(p => p[0] === x && p[1] === y)) return void await moveSelectedTo(x, y);
+    if (actionUnit && moveOrigin && u?.team !== 'red') return void stepBack();
+  }
+  if (u && unitReady(u)) selectUnit(u);
+  else inspectAt(x, y);
+}
+
+// Right-click backs out of a choice, or looks at whatever is under the pointer.
+function onContextMenu(event) {
+  event.preventDefault();
+  if (!boardReady()) return;
+  if (stepBack()) return;
+  const spot = tileFromEvent(event);
+  if (spot) inspectAt(spot.x, spot.y);
+}
+
+function moveCursor(x, y) {
+  hoverTile = { x: clamp(x, 0, W - 1), y: clamp(y, 0, H - 1) };
+  if (!tileInView(hoverTile, 1)) centerBattlefield(hoverTile, true, 160);
   draw();
 }
 
-// The action names are fixed; payloads are data, never program text.
-// Route a recognized button action to its handler after checking any supplied slot or direction.
-function dispatchInputAction(button) {
-  const { action, index, itemId, panelKey } = button.dataset;
-  switch (action) {
-    case 'map-detail': return setBattlefieldView(false);
-    case 'map-overview': return setBattlefieldView(true);
-    case 'settings-toggle': return toggleSettings();
-    case 'settings-developer-tools': return openDeveloperTools();
-    case 'settings-reset-view': return resetBattlefieldSize();
-    case 'settings-save-as':
-      closeSettings();
-      return saveCampaignFile();
-    case 'settings-load-file':
-      closeSettings();
-      return openSaveFilePicker();
-    case 'settings-download-save':
-      closeSettings();
-      return saveCampaignFile(true);
-    case 'settings-load-browser':
-      closeSettings();
-      return loadBrowserCampaignSave();
-    case 'settings-config':
-      openConfigPicker();
-      return closeSettings();
-    case 'info-toggle': return toggleInfoPopover(panelKey);
-    case 'info-close': return panelKey === openInfoKey && closeInfoPopover();
-    case 'next-unit': return nextMovableUnit();
-    case 'unselect': return unselectCurrentUnit();
-    case 'end-phase': return endPlayerTurn();
-    case 'attack': return chooseAttack();
-    case 'heal': return chooseHeal();
-    case 'trade-open': return openTrade();
-    case 'teleport': return chooseTeleport();
-    case 'mirrorstep': return chooseMirrorstep();
-    case 'grapnel': return chooseGrapnel();
-    case 'chain-lightning': return chooseChainLightning();
-    case 'create-illusion': return chooseIllusion();
-    case 'shop-open': return openShop();
-    case 'visit': return chooseVisit();
-    case 'undo': return chooseUndo();
-    case 'wait': return chooseWait();
-    case 'trade-give': return transferTrade('give');
-    case 'trade-take': return transferTrade('take');
-    case 'trade-done': return finishTrade();
-    case 'trade-cancel': return cancelTrade();
-    case 'shop-close': return closeShopPanel();
-    case 'shop-buy':
-      if (itemId) return buyShopItem(itemId);
-      return;
-    case 'tavern-recruit': return recruitAtTavern();
-    case 'block-begin': return beginBlock();
-    case 'victory-reward-select':
-      if (/^[0-2]$/.test(index)) return selectVictoryReward(Number(index));
-      return;
-    case 'victory-reward-claim': return confirmVictoryReward();
-    case 'victory-reward-skip': return skipVictoryReward();
-    case 'campaign-restart': return newGame();
-    case 'bag-equip':
-    case 'bag-use':
-    case 'shop-sell': {
-      const slot = Number(index);
-      if (!Number.isSafeInteger(slot) || slot < 0 || String(slot) !== index) return;
-      if (action === 'bag-equip') return equipBagItem(slot);
-      if (action === 'bag-use') return useBagItem(slot);
-      return sellShopItem(slot);
-    }
-  }
+const BUTTON_ACTIONS = {
+  'command-attack': () => chooseTarget('attack'), 'command-heal': () => chooseTarget('heal'), 'command-lightning': () => chooseTarget('lightning'), 'command-teleport': () => chooseTarget('teleport'),
+  'command-mirrorstep': () => chooseTarget('mirrorstep'), 'command-grapnel': () => chooseTarget('grapnel'), 'command-illusion': chooseIllusion, 'command-visit': chooseVisit, 'command-shop': openShop,
+  'command-trade': openTrade, 'command-wait': chooseWait, 'command-undo': chooseUndo,
+  'step-back': stepBack, 'forecast-confirm': confirmForecast, 'forecast-next': forecastNextTarget,
+  'next-unit': nextMovableUnit, 'end-turn': requestEndTurn, 'danger-toggle': toggleDangerZone, 'zoom-in': () => stepBoardZoom(1), 'zoom-out': () => stepBoardZoom(-1), 'map-overview': () => setBoardZoom(boardOverview ? boardZoom : 'overview'),
+  'bag-use': data => useBagItem(Number(data.index)), 'bag-equip': data => equipBagItem(Number(data.index)),
+  'info-toggle': data => toggleInfoPopover(data.panel), 'info-close': () => closeInfoPopover(), 'army-focus': data => focusArmyUnit(data.unit),
+  'trade-friend': data => chooseTradeFriend(data.unit), 'trade-give': data => transferTrade('give', data.key), 'trade-take': data => transferTrade('take', data.key), 'trade-done': finishTrade,
+  'shop-buy': data => buyShopItem(data.item), 'shop-sell': data => sellShopItem(Number(data.index)), 'shop-close': closeShopPanel, 'tavern-recruit': recruitAtTavern,
+  'title-new': startNewRun, 'title-open': showTitleScreen, 'title-help': toggleTitleHelp,
+  'block-begin': beginBlock, 'briefing-unit': data => chooseBriefingUnit(data.unit), 'briefing-omen': data => chooseBriefingOmen(data.omen), 'briefing-equip': data => equipAtBriefing(Number(data.index)),
+  'victory-next': advanceVictory, 'victory-card': data => selectVictoryCard(data.card), 'victory-take-card': () => takeVictoryCard(), 'victory-reroll': rerollVictoryCards, 'victory-skip-card': skipVictoryCard,
+  'victory-item': data => selectVictoryItem(Number(data.index)), 'victory-recipient': data => selectVictoryRecipient(data.unit), 'victory-claim': claimVictoryItem, 'victory-skip-item': advanceVictory,
+  'settings-toggle': () => toggleSettings(), 'settings-save-as': () => saveCampaignFile(), 'settings-download-save': () => saveCampaignFile(true), 'settings-load-file': () => openSaveFilePicker(), 'settings-load-browser': () => loadBrowserCampaignSave(),
+  'settings-config': openConfigPicker, 'settings-developer-tools': openDeveloperTools, 'settings-title': returnToTitle
+};
+
+function toggleTitleHelp() {
+  const help = storyHost.querySelector('.title-help');
+  if (help) help.hidden = !help.hidden;
 }
 
-// Handle delegated clicks on visible, enabled action buttons and close Settings on outside clicks.
-function onInputClick(event) {
-  const target = event.target;
-  const insideSettings = target?.closest?.('.settingsWrap');
-  const button = target?.closest?.('#game button[data-action]');
-  let result;
-  if (button && !button.matches(':disabled') && !button.closest('[hidden]'))
-    result = dispatchInputAction(button);
-  if (!insideSettings)
-    closeSettings();
-  return result;
+function returnToTitle() {
+  closeSettings();
+  if (boardBusy() || (!playerPhase && !locked)) return notify('Wait for the current action to finish.');
+  if (mapLayout && storyScreen !== 'over' && !globalThis.confirm('Leave this run? Unsaved progress is lost.')) return;
+  setDeveloperAutoPlay(false);
+  clearSelection();
+  mapLayout = null;
+  locked = true;
+  showTitleScreen();
 }
 
-// Refresh trade choices or read a selected local save or configuration file.
-function onInputChange(event) {
-  if (event.target.id === 'viewWidth') return setBattlefieldDimension('width', event.target.value);
-  if (event.target.id === 'viewHeight') return setBattlefieldDimension('height', event.target.value);
-  if (event.target.id === 'tradeTarget') return renderTradePanel();
-  if (event.target.id === 'victoryRecipient') return syncVictoryClaimButton();
-  if (event.target.id === 'campaignSaveFile') return loadCampaignFile(event);
-  if (event.target.id === 'configFile') return loadConfigFile(event);
+function toggleDangerZone() {
+  dangerZone = !dangerZone;
+  document.getElementById('dangerToggle').setAttribute('aria-pressed', String(dangerZone));
+  draw();
 }
 
-const CONTROL_SHORTCUTS = Object.freeze({ n: 'nextUnit', u: 'unselectUnit', d: 'mapDetail', o: 'mapOverview' });
+function onButton(event) {
+  const button = event.target.closest?.('[data-action]');
+  if (!button || button.disabled) return;
+  const { action } = button.dataset, inMenu = button.closest('#settingsMenu');
+  BUTTON_ACTIONS[action]?.(button.dataset);
+  if (inMenu) closeSettings();
+}
 
-// Route keyboard shortcuts through the same controls as clicks; never intercept typing.
-function onInputKeydown(event) {
-  if (event.defaultPrevented || event.isComposing || developerDialog.open
-    || characterDialog.open || ransArrivalDialog.open) return;
-  if (event.key === 'Escape') {
-    if (document.getElementById('settingsMenu').classList.contains('show')) {
-      closeSettings();
-      document.getElementById('settingsButton').focus({ preventScroll: true });
-      event.preventDefault();
-    } else if (cancelMirrorstep() || cancelGrapnel() || cancelChainLightning() || closeInfoPopover()) {
-      event.preventDefault();
-    }
+// Scenes and dialogue take the next click or key wherever it lands.
+function advanceScene(skipAll = false) {
+  return advanceDialogue(skipAll) || skipBattleScene() || skipCutscene();
+}
+
+const ARROWS = Object.freeze({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] });
+
+function onKeyDown(event) {
+  const { key } = event, typing = event.target.matches?.('input, select, textarea');
+  if (developerDialog.open || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (dialogueOpen() || scene || cutscene) {
+    if (['Shift', 'Tab'].includes(key)) return;
+    event.preventDefault();
+    if (!event.repeat) advanceScene(key === 'Escape');
     return;
   }
-  if (!mapLayout || event.repeat || event.altKey || event.ctrlKey || event.metaKey || shopUnit || tradeUnit
-    || event.target?.isContentEditable || event.target?.closest?.('input, textarea, select')) return;
-  if (document.getElementById('settingsMenu').classList.contains('show')) return;
-  const key = event.key.toLowerCase();
-  const id = event.shiftKey ? (key === 'e' ? 'endTurn' : null) : CONTROL_SHORTCUTS[key];
-  if (!id) return;
-  const button = document.getElementById(id);
-  if (!button || button.disabled) return;
-  event.preventDefault();
-  button.click();
+  if (key === 'Escape') {
+    if (settingsOpen()) closeSettings();
+    else if (tradeUnit) finishTrade();
+    else if (shopUnit) closeShopPanel();
+    else if (!closeInfoPopover() && !storyScreen) stepBack();
+    return;
+  }
+  if (key === 'Enter' && storyScreen && !typing && !event.target.closest?.('button') && !settingsOpen()) {
+    event.preventDefault();
+    return void primaryStoryButton()?.click();
+  }
+  if (typing || storyScreen || settingsOpen() || tradeUnit || shopUnit || !mapLayout) return;
+  const step = ARROWS[key], onButtonNow = event.target.closest?.('button');
+  if (step && actionUnit) {
+    // Arrows walk through the command menu while it is open.
+    const buttons = [...commandMenu.querySelectorAll('button')], index = buttons.indexOf(document.activeElement);
+    buttons[(index + (step[0] + step[1] > 0 ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+    event.preventDefault();
+  } else if (step && forecastOpen()) {
+    forecastNextTarget();
+    event.preventDefault();
+  } else if (step) {
+    const from = hoverTile || selected || alive('blue')[0] || { x: 0, y: 0 };
+    moveCursor(from.x + step[0], from.y + step[1]);
+    event.preventDefault();
+  } else if (key === 'Tab' && forecastOpen()) {
+    forecastNextTarget();
+    event.preventDefault();
+  } else if ((key === 'Enter' || key === ' ') && !onButtonNow && hoverTile) {
+    event.preventDefault();
+    activateTile(hoverTile.x, hoverTile.y);
+  } else if (key === 'E' && event.shiftKey) requestEndTurn();
+  else {
+    const shortcut = { n: nextMovableUnit, t: toggleDangerZone, m: () => toggleInfoPopover('map'), '+': () => stepBoardZoom(1), '=': () => stepBoardZoom(1), '-': () => stepBoardZoom(-1), o: () => setBoardZoom(boardOverview ? boardZoom : 'overview') }[key.toLowerCase()];
+    if (shortcut) {
+      event.preventDefault();
+      shortcut();
+    }
+  }
 }
 
-// Register the board and document input listeners.
 function initInput() {
-  C.addEventListener('click', onClick);
+  boardViewport.addEventListener('pointerdown', event => {
+    if (event.target.closest('button') || event.button > 1) return;
+    dragged = false;
+    dragging = { x: event.clientX, y: event.clientY, left: boardViewport.scrollLeft, top: boardViewport.scrollTop, touch: event.pointerType === 'touch' };
+  });
+  globalThis.addEventListener('pointermove', event => {
+    if (!dragging || dragging.touch) return;
+    const dx = event.clientX - dragging.x, dy = event.clientY - dragging.y;
+    if (!dragged && Math.hypot(dx, dy) < DRAG_START) return;
+    dragged = true;
+    cameraMove = null;
+    boardViewport.classList.add('dragging');
+    boardViewport.scrollLeft = dragging.left - dx;
+    boardViewport.scrollTop = dragging.top - dy;
+  });
+  globalThis.addEventListener('pointerup', () => {
+    dragging = null;
+    boardViewport.classList.remove('dragging');
+  });
+  C.addEventListener('pointermove', event => {
+    const spot = tileFromEvent(event);
+    if (spot?.x === hoverTile?.x && spot?.y === hoverTile?.y) return;
+    hoverTile = spot;
+    draw();
+  });
+  C.addEventListener('pointerleave', () => { hoverTile = null; draw(); });
+  C.addEventListener('click', event => {
+    const spot = tileFromEvent(event);
+    if (dragged || !spot) return void (dragged = false);
+    hoverTile = spot;
+    boardViewport.focus({ preventScroll: true });
+    activateTile(spot.x, spot.y);
+  });
   C.addEventListener('contextmenu', onContextMenu);
-  document.addEventListener('click', onInputClick);
-  document.addEventListener('change', onInputChange);
-  document.addEventListener('keydown', onInputKeydown);
-  globalThis.addEventListener('resize', refreshBattlefieldView);
-  initBattlefieldSize();
-  setBattlefieldView(false);
+  boardViewport.addEventListener('scroll', placeBoardPopups, { passive: true });
+  boardViewport.addEventListener('wheel', event => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    stepBoardZoom(event.deltaY < 0 ? 1 : -1, { x: event.clientX, y: event.clientY });
+  }, { passive: false });
+  document.addEventListener('click', event => {
+    if (settingsOpen() && !event.target.closest('.settings-wrap')) closeSettings();
+    onButton(event);
+  });
+  for (const id of ['battleScene', 'cutscene', 'dialogue']) document.getElementById(id).addEventListener('click', () => advanceScene());
+  document.getElementById('miniMap').addEventListener('click', miniMapJump);
+  document.getElementById('campaignSaveFile').addEventListener('change', loadCampaignFile);
+  document.getElementById('configFile').addEventListener('change', loadConfigFile);
+  document.addEventListener('keydown', onKeyDown);
+  new ResizeObserver(refreshBattlefieldView).observe(boardViewport);
+  requestAnimationFrame(boardLoop);
 }

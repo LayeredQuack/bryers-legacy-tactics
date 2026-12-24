@@ -1,10 +1,4 @@
-/* Item and inventory subsystem.
- * Extracted in Phase 2, Step 4. The functions retain their original global
- * interfaces while later refactor steps migrate callers to BLT.items.
- */
-
-globalThis.BLT.items = globalThis.BLT.items || {};
-globalThis.BLT.items.moduleName = 'items-inventory';
+/* Item catalog, equipment rules, bag handling, and settlement loot. */
 
 const BLOODLUST_RING_ID = 'ring-of-bloodlust';
 
@@ -44,53 +38,43 @@ function isEquipment(item) {
   return itemType(item) === 'equipment';
 }
 
+// Every stat an item can carry. Numbers add up across the two equipped slots; flags are on if either has them.
+const ITEM_NUMBER_STATS = ['moveDistanceBonus', 'attackMinRangeBonus', 'attackMaxRangeBonus', 'maxHpBonus', 'speedBonus',
+  'healBonus', 'healRangeBonus', 'pushDistance', 'lifesteal', 'execute', 'auraDamage', 'vsKnight', 'goldPerKill',
+  'expBonus', 'initiateStrikes', 'selfDamage', 'damageTaken'];
+const ITEM_FLAG_STATS = ['alwaysMaxDamage', 'alwaysMaxHeal', 'stealWeapon', 'teleportToFriendly', 'climbMountains',
+  'crossWater', 'bonusAction', 'chainLightning', 'revive'];
+
+// Weapons with a tierOffset keep pace with the campaign instead of being outgrown.
+function scalingBonus(item) {
+  const offset = item?.stats?.tierOffset;
+  return Number.isFinite(offset) ? Math.max(0, weaponTierIndex() + offset) : 0;
+}
+
 // Normalize item bonuses and abilities, supporting both current stats and older damage fields.
 function itemStats(item) {
   const s = item?.stats || {};
-  const growth = isBloodlustRing(item) && !item.illusionCopy ? bloodlustKillCount(item) : 0;
-  return {
+  const growth = (isBloodlustRing(item) && !item.illusionCopy ? bloodlustKillCount(item) : 0)
+    + (weaponType(item) === 'staff' ? 0 : scalingBonus(item));
+  const out = {
     damageMinBonus: (Number(s.damageMinBonus ?? item?.minBonus ?? 0) || 0) + growth,
     damageMaxBonus: (Number(s.damageMaxBonus ?? item?.maxBonus ?? 0) || 0) + growth,
-    moveDistanceBonus: Number(s.moveDistanceBonus ?? 0) || 0,
-    attackMinRangeBonus: Number(s.attackMinRangeBonus ?? 0) || 0,
-    attackMaxRangeBonus: Number(s.attackMaxRangeBonus ?? 0) || 0,
-    maxHpBonus: Number(s.maxHpBonus ?? 0) || 0,
-    speedBonus: Number(s.speedBonus ?? 0) || 0,
-    healBonus: Number(s.healBonus ?? 0) || 0,
-    criticalChance: Math.max(0, Math.min(1, Number(s.criticalChance ?? 0) || 0)),
-    alwaysMaxDamage: !!s.alwaysMaxDamage,
-    alwaysMaxHeal: !!s.alwaysMaxHeal,
-    stealWeapon: !!s.stealWeapon,
-    teleportToFriendly: !!s.teleportToFriendly,
-    climbMountains: s.climbMountains === true,
-    crossWater: s.crossWater === true,
-    bonusAction: s.bonusAction === true,
-    chainLightning: s.chainLightning === true,
+    criticalChance: clamp(Number(s.criticalChance ?? 0) || 0, 0, 1),
     counterBonus: s.counterBonus === 1 ? 1 : 0,
     defenseBonus: Math.max(0, Number(s.defenseBonus) || 0),
-    pushDistance: Math.max(0, Number(s.pushDistance ?? 0) || 0),
     weaponTypesAdded: Array.isArray(s.weaponTypesAdded) ? s.weaponTypesAdded : []
   };
-}
-
-// Expose the normalized item stats under the existing weapon-specific name.
-function weaponStats(w) {
-  return itemStats(w);
+  for (const key of ITEM_NUMBER_STATS) out[key] = Number(s[key]) || 0;
+  for (const key of ITEM_FLAG_STATS) out[key] = s[key] === true;
+  if (weaponType(item) === 'staff') out.healBonus += scalingBonus(item);
+  return out;
 }
 
 // Combine equipped weapon and equipment bonuses: add numbers, OR abilities, and merge lists.
 function unitItemStats(u) {
-  let a = itemStats(u?.weapon), b = itemStats(u?.equipment), out = {};
-  for (let k of Object.keys(a)) {
-    out[k] = typeof a[k] === 'number' ? a[k] : a[k];
-  }
-  for (let k of Object.keys(b)) {
-    if (typeof b[k] === 'number')
-      out[k] = (out[k] || 0) + b[k];
-    else if (typeof b[k] === 'boolean')
-      out[k] = out[k] || b[k];
-    else if (Array.isArray(b[k]))
-      out[k] = [...(out[k] || []), ...b[k]];
+  const out = itemStats(u?.weapon), worn = itemStats(u?.equipment);
+  for (const [key, value] of Object.entries(worn)) {
+    out[key] = typeof value === 'number' ? out[key] + value : typeof value === 'boolean' ? out[key] || value : [...out[key], ...value];
   }
   return out;
 }
@@ -100,21 +84,28 @@ function weaponType(w) {
   return String(w?.weaponType || 'none').toLowerCase();
 }
 
-// Use full-size art in panels, or the purpose-drawn 10 px glyph on the battlefield.
-function weaponSpriteFrame(w, compact = false) {
-  if (!w || !isWeapon(w)) return null;
-  const prefix = compact ? 'weapon-small-' : 'weapon-';
-  return BLT.sprites?.[prefix + weaponType(w)] || null;
+// Every item has its own sprite. Custom items fall back to their weapon type and tier, then to their emoji.
+function itemSprite(item) {
+  if (!item) return null;
+  const { frames } = BLT.art.icons;
+  if (Object.hasOwn(frames, item.id)) return item.id;
+  if (!isWeapon(item)) return null;
+  const tier = String(item.tier || 'iron');
+  return [tier + '-' + weaponType(item), 'iron-' + weaponType(item)].find(name => Object.hasOwn(frames, name)) || null;
 }
 
-// Return HTML for an inventory or log icon. Known weapons use sprites even in older configs.
-function weaponIcon(w) {
-  const frame = weaponSpriteFrame(w);
-  if (frame) {
-    return '<span class="weaponSpriteIcon" aria-hidden="true" style="--weapon-x:'
-      + (-frame.x) + 'px;--weapon-y:' + (-frame.y) + 'px"></span>';
-  }
-  return w ? escapeHtml(w.icon || '✨') : '—';
+// Return HTML for one 32 px sprite from the icon sheet, scaled by a whole number.
+function iconSprite(name, scale = 1) {
+  const frame = BLT.art.icons.frames[name];
+  if (!frame) return '';
+  return '<span class="icon" aria-hidden="true" style="--ix:' + -frame[0] + 'px;--iy:' + -frame[1] + 'px;--iz:' + scale + '"></span>';
+}
+
+function itemIcon(item, scale = 1) {
+  if (!item) return '<span class="icon icon-none" aria-hidden="true"></span>';
+  const name = itemSprite(item);
+  return name ? iconSprite(name, scale)
+    : '<span class="icon icon-emoji" aria-hidden="true" style="--iz:' + scale + '">' + escapeHtml(item.icon || '✨') + '</span>';
 }
 
 // Resolve the display label from the weapon triangle config or built-in labels.
@@ -166,21 +157,12 @@ function weaponTierName() {
   return tiers[weaponTierIndex()] || tiers[0];
 }
 
-// Return the current campaign weapon rank used for enemy equipment.
-function enemyWeaponRankForLevel() {
-  return weaponTierIndex();
-}
-
-// Pick a compatible current-tier weapon for an enemy or fall back to its training weapon.
+// Kings and elites carry the current tier. In round 1 regular troops trail behind it.
 function enemySpawnWeapon(unit) {
-  let tier = weaponTierName(),
+  const tiers = cfg.game?.weaponTierProgression?.tiers || ['stone'], lag = unit.isKing || unit.affix || enemyBaseLevel() > 1 ? 0 : Math.max(0, Math.trunc(Number(enemyDifficulty().troopWeaponLag ?? 1)));
+  let tier = tiers[Math.max(0, weaponTierIndex() - lag)],
     choices = allItems().filter(item => isWeapon(item) && item.tier === tier && weaponCanEquip(unit, item));
   return choices.length ? clone(pick(choices)) : clone(baseWeapon(unit.type));
-}
-
-// Return the current campaign weapon rank used for settlement rewards.
-function settlementWeaponRankForLevel() {
-  return weaponTierIndex();
 }
 
 // Roll and cache a settlement's reward once per level, including a result of no loot.
@@ -189,13 +171,13 @@ function settlementRewardFor(s) {
   let key = settlementLootKey(s);
   if (Object.prototype.hasOwnProperty.call(settlementLoot, key))
     return settlementLoot[key] ? itemById(settlementLoot[key]) : null;
-  let tier = weaponTierName(),
-    rank = weaponTierIndex(),
-    equipChance = Number(cfg.game?.settlementLootProgression?.equipmentChance ?? .25),
-    equipment = allItems().filter(item => isEquipment(item) && !item.victoryOnly && itemTierRank(item) <= rank),
-    weapons = allItems().filter(item => isWeapon(item) && item.tier === tier && !item.isStartingWeapon),
-    choices = equipment.length && Math.random() < equipChance ? equipment : weapons;
-  let item = choices.length ? clone(pick(choices)) : null;
+  const rank = weaponTierIndex(), settings = cfg.game?.settlementLootProgression || {}, roll = Math.random();
+  const relicChance = Number(settings.equipmentChance ?? .25), specialChance = relicChance + Number(settings.specialWeaponChance ?? .2);
+  const usable = allItems().filter(item => !item.victoryOnly && !item.isStartingWeapon && itemTierRank(item) <= rank);
+  const pools = [usable.filter(isEquipment), usable.filter(item => isWeapon(item) && item.tier === 'special'),
+    usable.filter(item => isWeapon(item) && item.tier === weaponTierName())];
+  const choices = [pools[roll < relicChance ? 0 : roll < specialChance ? 1 : 2], ...pools].find(pool => pool.length) || [];
+  const item = choices.length ? clone(pick(choices)) : null;
   settlementLoot[key] = item ? item.id : null;
   return item;
 }
@@ -207,11 +189,13 @@ function prepareSettlementLoot() {
       settlementRewardFor(site);
 }
 
-// Score a weapon for upgrade comparisons, with tier carrying the most weight.
+// Score a weapon for upgrade comparisons. Expected damage matters most; special effects add a little.
 function weaponScore(w) {
-  let s = itemStats(w);
-  return itemTierRank(w) * 100 + s.damageMinBonus + s.damageMaxBonus + s.moveDistanceBonus * 2
-    + s.attackMaxRangeBonus * 3 + s.maxHpBonus / 2 + s.criticalChance * 10;
+  if (!w) return -1;
+  const s = itemStats(w), rank = w.tier === 'special' ? weaponTierIndex() : itemTierRank(w);
+  return rank * 100 + (s.damageMinBonus + s.damageMaxBonus) * 4 + s.healBonus * 8 + s.moveDistanceBonus * 2 + s.attackMaxRangeBonus * 30
+    - s.attackMinRangeBonus * 15 + s.healRangeBonus * 12 + s.maxHpBonus / 2 + s.criticalChance * 60 + s.initiateStrikes * 60
+    + s.speedBonus * 2 + s.vsKnight * 3 + s.pushDistance * 4 - s.selfDamage * 8;
 }
 
 // Look up a catalog entry by its stable item ID.
@@ -231,85 +215,92 @@ function baseWeapon(type, randomize = true) {
     tierRank: 0,
     weaponType: 'none',
     icon: '⚔️',
-    stats: { damageMinBonus: 0, damageMaxBonus: 0 },
+    stats: {},
     allowedTypes: [type]
   };
 }
 
-// Add gear bonuses to class movement and prevent negative movement.
+// Movement, Speed, and range all combine class, gear, cards, and whatever the current block adds.
 function effectiveMove(u) {
-  return Math.max(0, stat(u.type).moveDistance + unitItemStats(u).moveDistanceBonus);
+  return Math.max(1, stat(u.type).moveDistance + unitItemStats(u).moveDistanceBonus + unitMods(u).move);
 }
 
-// Add gear bonuses to class speed and prevent negative speed.
 function effectiveSpeed(u) {
-  return Math.max(0, Number(stat(u.type).speed || 0) + unitItemStats(u).speedBonus);
+  return Math.max(0, Number(stat(u.type).speed || 0) + unitItemStats(u).speedBonus + unitMods(u).speed);
 }
 
-// Apply the gear bonus to the nearest legal attack distance, never below one tile.
 function effectiveMinRange(u) {
   return Math.max(1, stat(u.type).attackMinRange + unitItemStats(u).attackMinRangeBonus);
 }
 
-// Apply the gear bonus to maximum range without letting it fall below minimum range.
 function effectiveMaxRange(u) {
-  return Math.max(effectiveMinRange(u), stat(u.type).attackMaxRange + unitItemStats(u).attackMaxRangeBonus);
+  return Math.max(effectiveMinRange(u), stat(u.type).attackMaxRange + unitItemStats(u).attackMaxRangeBonus + unitMods(u).range);
 }
 
-// Expose the item effect summary under the existing weapon-specific name.
-function weaponEffects(item) {
-  return itemEffects(item);
+function effectiveHealRange(u) {
+  const s = stat(u.type);
+  return Number(s.healMaxRange ?? 1) + unitItemStats(u).healRangeBonus + unitMods(u).healRange;
 }
 
-// Build a compact display summary of the item's listed bonuses and abilities.
+const signed = n => (n >= 0 ? '+' : '−') + Math.abs(n);
+const percent = n => Number((n * 100).toFixed(1)) + '%';
+
+// List an item's effects as short phrases for cards, tooltips, and comparisons.
+function itemEffectList(item) {
+  if (!item) return [];
+  const s = itemStats(item), raw = item.stats || {}, parts = [];
+  const add = (when, text) => { if (when) parts.push(text); };
+  add(s.damageMinBonus || s.damageMaxBonus, s.damageMinBonus === s.damageMaxBonus ? signed(s.damageMinBonus) + ' damage'
+    : signed(s.damageMinBonus) + ' to ' + signed(s.damageMaxBonus) + ' damage');
+  add(s.healBonus, signed(s.healBonus) + ' healing');
+  add(s.maxHpBonus, signed(s.maxHpBonus) + ' HP');
+  add(s.defenseBonus, '−' + s.defenseBonus + ' damage taken');
+  add(s.damageTaken, '+' + s.damageTaken + ' damage taken');
+  add(s.criticalChance, '+' + percent(s.criticalChance) + ' crit');
+  add(s.speedBonus, signed(s.speedBonus) + ' Speed');
+  add(s.moveDistanceBonus, signed(s.moveDistanceBonus) + ' Move');
+  add(s.attackMaxRangeBonus, signed(s.attackMaxRangeBonus) + ' range');
+  add(s.attackMinRangeBonus < 0, 'Hits adjacent foes');
+  add(s.healRangeBonus, signed(s.healRangeBonus) + ' heal range');
+  add(s.initiateStrikes, 'Strikes twice when attacking');
+  add(s.lifesteal, percent(s.lifesteal) + ' lifesteal');
+  add(s.execute, '+' + s.execute + ' vs. weakened foes');
+  add(s.vsKnight, '+' + s.vsKnight + ' vs. Knights');
+  add(s.auraDamage, 'Adjacent allies +' + s.auraDamage + ' damage');
+  add(s.goldPerKill, '+' + s.goldPerKill + ' gold per defeat');
+  add(s.expBonus, '+' + percent(s.expBonus) + ' EXP');
+  add(s.selfDamage, 'Costs ' + s.selfDamage + ' HP per attack');
+  add(s.pushDistance, 'Knockback ' + s.pushDistance);
+  add(s.alwaysMaxDamage, 'Always maximum damage');
+  add(s.alwaysMaxHeal, 'Always heals to full');
+  add(s.stealWeapon, 'Steals weapons');
+  add(s.teleportToFriendly, 'Teleport to an ally');
+  add(s.climbMountains, 'Crosses mountains');
+  add(s.crossWater, 'Crosses water');
+  add(s.bonusAction, 'Bonus action each turn');
+  add(s.chainLightning, 'Chain Lightning');
+  add(s.counterBonus, 'Counters twice');
+  add(s.revive, 'Survives one lethal hit per block');
+  add(s.weaponTypesAdded.length, 'Can wield any weapon');
+  add(item.id === GRAPNEL_BRACER, 'Pull a foe, once per block');
+  add(item.id === MIRRORSTEP_RING, 'Swap with an ally, once per block');
+  add(item.id === CLOCK_OF_ILLUSION, 'Create an illusion, once per block');
+  add(isBloodlustRing(item), 'Grows +1 per defeat (' + bloodlustKillCount(item) + ')');
+  add(raw.healAmount, 'Restores ' + raw.healAmount + ' HP');
+  add(raw.bombDamage, bombDamage(item) + ' damage within ' + raw.bombRadius + ' tiles');
+  add(raw.levels, '+' + raw.levels + ' level');
+  add(raw.blockDamage, '+' + raw.blockDamage + ' damage this block');
+  return parts;
+}
+
 function itemEffects(item) {
-  let s = itemStats(item), parts = [];
-  if (s.damageMinBonus || s.damageMaxBonus)
-    parts.push('DMG +' + s.damageMinBonus + '–' + s.damageMaxBonus);
-  if (s.healBonus)
-    parts.push('Heal +' + s.healBonus);
-  if (s.moveDistanceBonus)
-    parts.push('Move +' + s.moveDistanceBonus);
-  if (s.speedBonus)
-    parts.push('Speed +' + s.speedBonus);
-  if (s.attackMinRangeBonus || s.attackMaxRangeBonus)
-    parts.push('Range ' + (s.attackMinRangeBonus >= 0 ? '+' : '') + s.attackMinRangeBonus + ' / '
-      + (s.attackMaxRangeBonus >= 0 ? '+' : '') + s.attackMaxRangeBonus);
-  if (s.maxHpBonus)
-    parts.push('HP +' + s.maxHpBonus);
-  if (s.criticalChance)
-    parts.push('Crit chance +' + Number((s.criticalChance * 100).toFixed(2)) + '%');
-  if (s.alwaysMaxDamage)
-    parts.push('Max damage');
-  if (s.alwaysMaxHeal)
-    parts.push('Full heal');
-  if (s.stealWeapon)
-    parts.push('Steal weapon');
-  if (s.teleportToFriendly)
-    parts.push('Teleport');
-  if (s.climbMountains)
-    parts.push('Mountain traversal');
-  if (s.crossWater)
-    parts.push('Water traversal');
-  if (s.bonusAction)
-    parts.push('One bonus action or move per turn');
-  if (s.chainLightning)
-    parts.push('Chain Lightning (healers only)');
-  if (s.counterBonus)
-    parts.push('Two counterattacks per exchange');
-  if (s.defenseBonus)
-    parts.push('Defense +' + s.defenseBonus);
-  if (item?.id === GRAPNEL_BRACER)
-    parts.push('Pull an enemy one tile once per block');
-  if (item?.id === MIRRORSTEP_RING)
-    parts.push('Swap with ally within 2 tiles once per block');
-  if (item?.id === CLOCK_OF_ILLUSION)
-    parts.push('Create a half-damage illusion once per block');
-  if (isBloodlustRing(item))
-    parts.push('Bloodlust defeats: ' + bloodlustKillCount(item) + ' (+1/+1 per defeat)');
-  if (s.pushDistance)
-    parts.push('Push ' + s.pushDistance);
-  return parts.join(' · ') || 'No bonus effects';
+  return itemEffectList(item).join(' · ') || 'No bonus effects';
+}
+
+function itemKindLabel(item) {
+  if (isBloodlustRing(item)) return 'Unique Relic';
+  if (!isWeapon(item)) return isEquipment(item) ? 'Relic' : 'Consumable';
+  return (item.tier === 'special' ? 'Special ' : '') + weaponTypeLabel(item);
 }
 
 // Copy an item into a blue unit's bag unless it is full or already holds that item ID.
@@ -328,7 +319,7 @@ function addToBag(u, item, source) {
   }
   u.bag.push(clone(item));
   if (bloodlust) run.bloodlustClaimed = true;
-  log('<b>' + escapeHtml(u.name) + '</b> adds ' + weaponIcon(item) + ' <b>' + escapeHtml(item.name) + '</b> to the bag'
+  log('<b>' + escapeHtml(u.name) + '</b> adds ' + itemIcon(item) + ' <b>' + escapeHtml(item.name) + '</b> to the bag'
     + (source ? ' from ' + escapeHtml(source) : '') + '.');
   return true;
 }
@@ -340,7 +331,7 @@ function equipUnitBagItem(u, index) {
     slot = isWeapon(item) ? 'weapon' : isEquipment(item) ? 'equipment' : null;
   if (!slot || slot === 'weapon' && !weaponCanEquip(u, item) || slot === 'equipment'
     && !equipmentCanEquip(u, item)) {
-    log(u.name + ' cannot equip ' + item.name + '.');
+    log(escapeHtml(u.name) + ' cannot equip ' + escapeHtml(item.name) + '.');
     return false;
   }
   let oldMax = unitMaxHp(u), old = u[slot];
@@ -350,53 +341,15 @@ function equipUnitBagItem(u, index) {
     u.bag.push(old);
   let newMax = unitMaxHp(u);
   u.hp = newMax > oldMax ? Math.min(newMax, u.hp + (newMax - oldMax)) : Math.min(u.hp, newMax);
-  log('<b>' + u.name + '</b> equips ' + weaponIcon(item) + ' <b>' + item.name + '</b> as ' + slot + '.');
+  log('<b>' + escapeHtml(u.name) + '</b> equips ' + itemIcon(item) + ' <b>' + escapeHtml(item.name) + '</b>.');
   return true;
 }
 
-// Manual bag actions still refresh the selected unit and board immediately.
+// Equip from the side panel and keep whatever the unit was doing.
 function equipBagItem(index) {
-  const u = selected?.team === 'blue' ? selected : inspected?.team === 'blue' ? inspected : null;
-  if (tradeUnit || shopUnit || !equipUnitBagItem(u, index)) return;
-  inspected = u;
-  cancelMirrorstep();
-  cancelGrapnel();
-  cancelChainLightning();
-  if (selected === u && !canUnitAct(u)) {
-    selected = null;
-    reachable = [];
-    closeActionMenu();
-  } else {
-    if (actionUnit === u) renderUnitActions(u);
-    if (selected === u && !healingMode && !teleportMode) reachable = canUnitMove(u) ? getReach(u) : [];
-  }
-  updateUI();
-  draw();
-}
-
-// Find compatible non-training weapons that score higher than the unit's current weapon.
-function eligibleWeapons(u) {
-  return allItems().filter(item => isWeapon(item) && weaponCanEquip(u, item)
-    && weaponScore(item) > weaponScore(u.weapon) && itemTierRank(item) > 0);
-}
-
-// Roll for a weapon upgrade, putting it in a blue unit's bag or equipping it on a red unit.
-function tryWeapon(u, source, guaranteed = false) {
-  if (!guaranteed && Math.random() > (source === 'a visited settlement' ? cfg.game.townWeaponChance
-    : cfg.game.enemyWeaponDropChance))
-    return;
-  let choices = eligibleWeapons(u);
-  if (!choices.length) {
-    log(u.name + ' finds no item better than ' + u.weapon.name + '.');
-    return;
-  }
-  let w = clone(pick(choices));
-  if (u.team === 'blue')
-    addToBag(u, w, source);
-  else {
-    u.weapon = w;
-    log(u.name + ' equips ' + w.name + '.');
-  }
+  const u = [selected, inspected].find(unit => unit?.team === 'blue');
+  if (tradeUnit || shopUnit || boardBusy() || !equipUnitBagItem(u, index)) return;
+  refreshActingUnit(u);
 }
 
 // Identify a consumable that restores HP.
@@ -404,23 +357,51 @@ function potionItem(item) {
   return itemType(item) === 'consumable' && Number(item?.stats?.healAmount || 0) > 0;
 }
 
-// Drink the selected potion, restore HP up to the maximum, and spend the unit's action.
+function bombDamage(item) {
+  return Number(item?.stats?.bombDamage || 0) + 2 * weaponTierIndex();
+}
+
+function bombTargets(u, item) {
+  return alive('red').filter(foe => distance(u, foe) <= Number(item?.stats?.bombRadius || 0));
+}
+
+// Explain why a consumable cannot be used right now, or return an empty string.
+function consumableIssue(u, item) {
+  const s = item?.stats || {};
+  if (itemType(item) !== 'consumable') return 'Not usable';
+  if (tradeUnit || shopUnit || !canUnitAct(u) || boardBusy()) return 'No action available';
+  if (s.healAmount && (u.hp >= maxHitPoints(u) || unitMods(u).healingBlocked)) return u.hp >= maxHitPoints(u) ? 'Already at full HP' : 'Healing is blocked';
+  if (s.bombDamage && !bombTargets(u, item).length) return 'No enemy within ' + s.bombRadius + ' tiles';
+  if (s.levels && u.level >= cfg.game.maxUnitLevel) return 'Already at maximum level';
+  return '';
+}
+
+// Use a consumable from the shown unit's bag. Wrath Brew is free; everything else spends the action.
 function useBagItem(index) {
-  let u = selected && selected.team === 'blue' ? selected : (inspected && inspected.team === 'blue' ? inspected
-    : null),
-    item = u?.bag?.[index];
-  if (tradeUnit || shopUnit || !canUnitAct(u) || !potionItem(item)) return;
-  let amount = Math.max(1, Number(item.stats.healAmount) || 0), before = u.hp;
-  u.hp = Math.min(maxHitPoints(u), u.hp + amount);
+  const u = [selected, inspected].find(unit => unit?.team === 'blue'), item = u?.bag?.[index];
+  if (!item || consumableIssue(u, item)) return false;
+  const s = item.stats || {};
   u.bag.splice(index, 1);
+  if (s.blockDamage) {
+    u.blockDamage = (u.blockDamage || 0) + s.blockDamage;
+    log('<b>' + escapeHtml(u.name) + '</b> drinks ' + itemIcon(item) + ' <b>' + escapeHtml(item.name) + '</b>: +' + s.blockDamage + ' damage this block.');
+    refreshActingUnit(u);
+    return true;
+  }
+  if (s.healAmount) {
+    const restored = restoreHp(u, s.healAmount, 'potion');
+    queueHealEffect(u, u, restored);
+    log('<b>' + escapeHtml(u.name) + '</b> drinks ' + itemIcon(item) + ' <b>' + escapeHtml(item.name) + '</b> and restores <b>' + restored + ' HP</b>.');
+  }
+  if (s.levels) gainLevels(u, s.levels);
   spendUnitAction(u);
-  moveOrigin = null;
-  selected = null;
-  inspected = u;
-  closeActionMenu();
-  closeTradePanel();
-  log('<b>' + u.name + '</b> drinks ' + weaponIcon(item) + ' <b>' + item.name + '</b> and restores <b>'
-    + (u.hp - before) + ' HP</b>.');
+  clearSelection(u);
+  if (s.bombDamage) {
+    log('<b>' + escapeHtml(u.name) + '</b> throws ' + itemIcon(item) + ' <b>' + escapeHtml(item.name) + '</b>. Quack!');
+    for (const foe of bombTargets(u, item)) strikeFromAfar(u, foe, bombDamage(item), 'blast');
+    settleBattlefield();
+  }
   updateUI();
   draw();
+  return true;
 }

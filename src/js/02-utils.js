@@ -1,6 +1,4 @@
-/* Shared pure/general-purpose helpers.
- * Extracted in Phase 2, Step 3; function bodies are behavior-preserving.
- */
+/* Shared general-purpose helpers. */
 
 // Copy JSON-compatible game data so changes to the copy do not affect the original.
 function clone(o) {
@@ -27,9 +25,19 @@ function cleanNames(names) {
   return Array.isArray(names) ? names.map(n => String(n).trim()).filter(Boolean) : [];
 }
 
-// Return a promise that resolves after the requested delay, in milliseconds.
+// Return a shuffled copy using a Fisher–Yates pass, leaving the input list untouched.
+function shuffle(list) {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = rint(0, i);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+// Return a promise that resolves after the requested delay, in milliseconds. Simulated battles never wait.
 function sleep(ms) {
-  return new Promise(r => setTimeout(r, ms));
+  return simulating ? Promise.resolve() : new Promise(r => setTimeout(r, ms));
 }
 
 // Escape characters that have special meaning in HTML text or double-quoted attributes.

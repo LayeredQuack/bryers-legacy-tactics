@@ -1,27 +1,29 @@
-/* Combat, damage resolution, enemy AI, and combat-effect subsystem.
- * Extracted in Phase 2, Step 8. Interfaces remain global so the current
- * standalone UI and later modules keep their behavior unchanged.
+/* Combat rules, damage resolution, and the enemy phase.
+ * Every exchange resolves at once and is written to a battle record. The battle scene only replays it.
  */
 
-globalThis.BLT.combat = globalThis.BLT.combat || {};
-globalThis.BLT.combat.moduleName = 'combat-enemy-ai-effects';
+// The record being written, or null outside an exchange.
+let battleRecord = null;
+let pendingBlasts = [], lastWords = [];
+
+const combatSettings = () => cfg.game.combat || DEFAULT_CONFIG.game.combat;
+
+function classTrait(type) {
+  return combatSettings().traits?.[type] || {};
+}
+
+function followUpSpeed() {
+  return Math.max(1, Number(combatSettings().followUpSpeed ?? 5));
+}
 
 // Compare weapon types and return the configured damage adjustment for the matchup.
 function triangleResult(a, d) {
-  let rel = cfg.game.weaponTriangle?.relationships || {},
-    bonus = Number(cfg.game.weaponTriangle?.damageBonus || 0),
-    aType = weaponType(a.weapon),
-    dType = weaponType(d.weapon);
+  const rel = cfg.game.weaponTriangle?.relationships || {}, bonus = Number(cfg.game.weaponTriangle?.damageBonus || 0);
+  const aType = weaponType(a.weapon), dType = weaponType(d.weapon);
   if (!cfg.game.weaponTriangle?.enabled || !rel[aType] || !rel[dType]) return { state: 'neutral', damage: 0 };
   if (rel[aType].beats === dType) return { state: 'advantage', damage: bonus };
   if (rel[dType].beats === aType) return { state: 'disadvantage', damage: -bonus };
   return { state: 'neutral', damage: 0 };
-}
-
-// Turn the matchup state and damage adjustment into a display label.
-function triangleLabel(result) {
-  return result.state === 'advantage' ? 'Advantage +' + result.damage + ' DMG' : result.state === 'disadvantage'
-    ? 'Disadvantage ' + result.damage + ' DMG' : 'Neutral';
 }
 
 // Identify non-healers whose effective minimum attack distance is greater than one.
@@ -33,7 +35,7 @@ function isRangedAttacker(u) {
 function rangeCanHit(a, d) {
   if (isHealer(a)) return false;
   if (tile(d.x, d.y) === 'M' && !isRangedAttacker(a)) return false;
-  let n = distance(a, d);
+  const n = distance(a, d);
   return n >= effectiveMinRange(a) && n <= effectiveMaxRange(a);
 }
 
@@ -42,75 +44,310 @@ function enemiesInRange(u) {
   return alive(u.team === 'blue' ? 'red' : 'blue').filter(e => rangeCanHit(u, e));
 }
 
-// Use the high-resolution timer when available, otherwise use the system time.
-function effectClock() {
-  return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+// Weapon, relic, card, and omen bonuses stack with the base chance; bag items do not count.
+function criticalChance(unit, gear = unitItemStats(unit), mods = unitMods(unit)) {
+  const wrath = unit.type === 'warrior' && unit.hp * 2 < maxHitPoints(unit) ? Number(classTrait('warrior').crit || 0) : 0;
+  return clamp(Number(combatSettings().baseCriticalChance ?? .05) + gear.criticalChance + mods.crit + wrath, 0, 1);
 }
 
-// Record an attack or heal animation, delaying counters so the first hit plays before them.
-function queueCombatEffect(attacker, defender, damage, isCounter = false, kind = null, counterIndex = 0, delay = 0) {
-  if (!attacker || !defender) return;
-  let now = effectClock();
-  combatEffects.push({
-    sx: attacker.x * S + S / 2,
-    sy: attacker.y * S + S / 2,
-    tx: defender.x * S + S / 2,
-    ty: defender.y * S + S / 2,
-    damage,
-    counter: isCounter,
-    start: now + delay + (isCounter ? 170 + counterIndex * 190 : 0),
-    duration: 330,
-    kind: kind || (weaponType(attacker.weapon) === 'bow' || (!attacker.weapon && attacker.type === 'archer')
-      ? 'arrow' : 'slash')
-  });
-  if (!effectsFrame && typeof requestAnimationFrame === 'function')
-    effectsFrame = requestAnimationFrame(animateCombatEffects);
-}
-
-// Queue a healing animation only if the target actually recovered HP.
-function queueHealEffect(healer, target, restored) {
-  if (restored > 0)
-    queueCombatEffect(healer, target, restored, false, 'heal');
-}
-
-// Redraw, expire completed effects, and schedule another frame while effects remain.
-function animateCombatEffects() {
-  effectsFrame = 0;
-  const now = effectClock();
-  draw(now);
-  // Animation owns effect expiry; draw() only reads the queue.
-  combatEffects = combatEffects.filter(fx => now - fx.start < fx.duration);
-  if (combatEffects.length && typeof requestAnimationFrame === 'function')
-    effectsFrame = requestAnimationFrame(animateCombatEffects);
-}
-
-const BASE_CRITICAL_CHANCE = .05;
-
-// Weapon and equipped item bonuses stack with the base chance; bag items do not count.
-function criticalChance(unit, gear = unitItemStats(unit)) {
-  return clamp(BASE_CRITICAL_CHANCE + gear.criticalChance, 0, 1);
-}
-
-// Share the pre-modifier damage range with the Selected Unit panel.
-function damageRange(unit, gear = unitItemStats(unit)) {
-  const s = stat(unit.type),
-    growth = unit.team === 'blue' ? Math.floor((unit.level - 1) / 3)
-      : Math.max(0, unit.level - 1) * Number(enemyDifficulty().damageBonusPerTier || 1),
-    high = s.maxDamage + gear.damageMaxBonus + growth,
-    low = gear.alwaysMaxDamage ? high : s.minDamage + gear.damageMinBonus + growth;
+// Damage before anything about the opponent is known. The unit panel shows this range.
+function damageRange(unit, gear = unitItemStats(unit), mods = unitMods(unit)) {
+  const s = stat(unit.type), scale = 1 + mods.damagePercent;
+  const growth = unit.team === 'blue' ? Math.floor((unit.level - 1) / 3)
+    : Math.max(0, unit.level - 1) * Number(enemyDifficulty().damageBonusPerTier || 1);
+  const high = Math.max(1, Math.round((s.maxDamage + gear.damageMaxBonus + growth + mods.damage) * scale));
+  const low = gear.alwaysMaxDamage ? high : clamp(Math.round((s.minDamage + gear.damageMinBonus + growth + mods.damage) * scale), 1, high);
   return { low, high };
 }
 
-// Critical hits add one maximum damage roll; terrain and the triangle modify the total once.
-function rollDamage(a, d) {
-  const gear = unitItemStats(a),
-    { low, high } = damageRange(a, gear),
-    triangle = triangleResult(a, d),
-    critical = Math.random() < criticalChance(a, gear),
-    baseDamage = gear.alwaysMaxDamage ? high : rint(low, high),
-    raw = baseDamage + (critical ? high : 0) - forestDef(d) - unitItemStats(d).defenseBonus + triangle.damage,
-    damage = Math.max(1, isIllusion(a) ? Math.floor(raw / 2) : raw);
-  return { damage, critical, triangle };
+function chargeBonus(u, mods = unitMods(u)) {
+  const trait = classTrait('knight');
+  if (u.type !== 'knight' || !trait.perTiles) return 0;
+  return Math.min(Number(trait.max || 0) + mods.chargeCap, Math.floor((u.movedTiles || 0) / trait.perTiles));
+}
+
+// Heavy Infantry shelter themselves and the allies beside them. Two shields do not stack.
+function phalanxGuard(d) {
+  const base = Number(classTrait('heavyInfantry').guard || 0);
+  if (!base) return 0;
+  const shield = d.type === 'heavyInfantry' ? d
+    : alive(d.team).find(u => u.type === 'heavyInfantry' && u !== d && distance(u, d) === 1);
+  return shield ? base + unitMods(shield).phalanx : 0;
+}
+
+function auraDamage(a) {
+  return alive(a.team).reduce((best, u) => u !== a && distance(u, a) === 1 ? Math.max(best, unitItemStats(u).auraDamage) : best, 0);
+}
+
+// Everything that decides one hit: damage range, critical bonus, and critical chance.
+function strikeProfile(a, d, initiating) {
+  const gear = unitItemStats(a), mods = unitMods(a), guardGear = unitItemStats(d), guardMods = unitMods(d);
+  const { low, high } = damageRange(a, gear, mods), triangle = triangleResult(a, d);
+  const weakened = d.hp * 2 < maxHitPoints(d);
+  const bonus = triangle.damage + (initiating ? chargeBonus(a, mods) : 0) + (a.inspired || 0) + auraDamage(a)
+    + (weakened ? mods.execute + gear.execute : 0) + (d.type === 'knight' ? gear.vsKnight : 0);
+  const guard = terrainDefense(d) + guardGear.defenseBonus + guardMods.defense + phalanxGuard(d) - guardGear.damageTaken - guardMods.damageTaken;
+  const scale = (isIllusion(a) ? .5 : 1) * (kingShielded(d) ? .5 : 1);
+  const settle = raw => Math.max(1, Math.floor((raw + bonus - guard) * scale));
+  const critBonus = Math.round(high * (1 + mods.critDamage));
+  const crit = clamp(criticalChance(a, gear, mods) + (initiating && a.type === 'archer' ? Number(classTrait('archer').crit || 0) : 0), 0, 1);
+  return { low: settle(low), high: settle(high), critLow: settle(low + critBonus), critHigh: settle(high + critBonus), crit, triangle,
+    roll() {
+      const critical = Math.random() < crit;
+      return { damage: settle((gear.alwaysMaxDamage ? high : rint(low, high)) + (critical ? critBonus : 0)), critical, triangle };
+    } };
+}
+
+// Knockback happens on the first hit, so work out where the defender would land.
+function pushLanding(a, d) {
+  const limit = unitItemStats(a).pushDistance, dx = Math.sign(d.x - a.x), dy = Math.sign(d.y - a.y);
+  let x = d.x, y = d.y, tiles = 0;
+  while (tiles < limit && (dx || dy) && traversableFor(d, x + dx, y + dy) && openDestination(x + dx, y + dy, d)) {
+    x += dx;
+    y += dy;
+    tiles++;
+  }
+  return { x, y, tiles };
+}
+
+// Decide who strikes, in what order, and how often. The forecast and the real exchange share this.
+function exchangePlan(a, d) {
+  const twice = 1 + unitItemStats(a).initiateStrikes + unitMods(a).initiateStrikes;
+  const landing = pushLanding(a, d), pushed = { ...d, x: landing.x, y: landing.y };
+  const lead = effectiveSpeed(a) - effectiveSpeed(d), step = followUpSpeed();
+  const canCounter = rangeCanHit(pushed, a), canFollow = !landing.tiles || rangeCanHit(a, pushed);
+  const plan = [{ from: 'a', hits: canFollow ? twice : 1 }];
+  if (canCounter) plan.push({ from: 'd', hits: 1 + Math.min(1, unitItemStats(d).counterBonus) });
+  if (lead >= step && canFollow) plan.push({ from: 'a', hits: twice, followUp: true });
+  if (-lead >= step && canCounter) plan.push({ from: 'd', hits: 1, followUp: true });
+  return plan;
+}
+
+// Numbers for the forecast window and the enemy's own planning.
+function forecastExchange(a, d) {
+  const plan = exchangePlan(a, d), hits = side => plan.reduce((n, step) => n + (step.from === side ? step.hits : 0), 0);
+  const side = (from, to, key) => ({ unit: from, hp: from.hp, maxHp: maxHitPoints(from), hits: hits(key), ...strikeProfile(from, to, key === 'a') });
+  return { attacker: side(a, d, 'a'), defender: side(d, a, 'd') };
+}
+
+function averageDamage(profile) {
+  return ((profile.low + profile.high) / 2 * (1 - profile.crit) + (profile.critLow + profile.critHigh) / 2 * profile.crit) * profile.hits;
+}
+
+// Freeze what the battle scene needs before anything changes.
+function snapshotFighter(u, forecast) {
+  return { id: u.id, name: u.name, team: u.team, type: u.type, level: u.level, palette: unitPalette(u), weapon: u.weapon ? { ...u.weapon } : null,
+    illusion: isIllusion(u), isKing: !!u.isKing, hp: u.hp, maxHp: maxHitPoints(u), x: u.x, y: u.y, terrain: tile(u.x, u.y), forecast };
+}
+
+// Resolve one fight between two units and return the record of what happened.
+function resolveExchange(a, d) {
+  const forecast = forecastExchange(a, d), plan = exchangePlan(a, d);
+  const record = battleRecord = { attacker: snapshotFighter(a, forecast.attacker), defender: snapshotFighter(d, forecast.defender),
+    distance: distance(a, d), events: [], exp: [] };
+  try {
+    for (const step of plan) {
+      const [from, to] = step.from === 'a' ? [a, d] : [d, a];
+      for (let i = 0; i < step.hits && !a.dead && !d.dead && rangeCanHit(from, to); i++) {
+        const hit = strikeProfile(from, to, from === a).roll();
+        applyDamage(from, to, hit.damage, { counter: from === d, critical: hit.critical, triangle: hit.triangle, followUp: step.followUp });
+        if (from === a && !d.dead) pushOpponentOnHit(a, d);
+      }
+    }
+    const recoil = unitItemStats(a).selfDamage;
+    if (recoil && !a.dead) {
+      const lost = Math.min(a.hp - 1, recoil);
+      a.hp -= lost;
+      if (lost) record.events.push({ type: 'recoil', from: a.id, to: a.id, damage: lost, hp: a.hp });
+    }
+    if (!d.dead && !plan.some(step => step.from === 'd')) awardExp(d, experienceRate('experienceForDefending', 1), 'defending');
+    a.inspired = 0;
+    d.inspired = 0;
+  } finally {
+    battleRecord = null;
+  }
+  return record;
+}
+
+// Resolve a player attack, spend the action, and show it.
+function attack(a, d) {
+  if (!canUnitAct(a) || d?.team !== 'red' || d.dead || !rangeCanHit(a, d)) return false;
+  spendUnitAction(a);
+  const record = resolveExchange(a, d);
+  const mods = unitMods(a);
+  if (!a.dead && d.dead && mods.battleTrance && !a.tranceUsed) {
+    a.tranceUsed = true;
+    a.hasPerformedAction = false;
+    a.hasMoved = false;
+    a.movedTiles = 0;
+    log('<b>' + escapeHtml(a.name) + '</b> enters a Battle Trance and may act again!');
+    present(() => floatText(a, 'Battle Trance!', '#ff9c5c'));
+  } else if (!a.dead && mods.canto && !bonusActionAvailable(a)) {
+    a.cantoReady = true;
+  }
+  clearSelection(a);
+  present(() => playExchange(record));
+  settleBattlefield();
+  updateUI();
+  draw();
+  return true;
+}
+
+// Attempt to steal a qualifying enemy weapon if the attacker's bag can accept it.
+function stealWeaponOnHit(a, d) {
+  if (a.team !== 'blue' || d.team !== 'red' || !hasItemAbility(a, 'stealWeapon') || !d.weapon || itemTierRank(d.weapon) < 1) return;
+  const stolen = clone(d.weapon);
+  if (addToBag(a, stolen, 'stealing from ' + d.name)) {
+    d.weapon = clone(baseWeapon(d.type));
+    log('<b>' + escapeHtml(a.name) + '</b> steals ' + itemIcon(stolen) + ' <b>' + escapeHtml(stolen.name) + '</b> from ' + escapeHtml(d.name) + '.');
+  }
+}
+
+// Move a surviving defender away until the push limit or a blocked tile is reached.
+function pushOpponentOnHit(a, d) {
+  const landing = pushLanding(a, d);
+  if (!landing.tiles) return;
+  d.x = landing.x;
+  d.y = landing.y;
+  battleRecord?.events.push({ type: 'push', from: a.id, to: d.id, tiles: landing.tiles });
+  log('<b>' + escapeHtml(a.name) + '</b> knocks ' + escapeHtml(d.name) + ' back ' + landing.tiles + (landing.tiles === 1 ? ' tile.' : ' tiles.'));
+}
+
+// A lethal hit can be survived once per block with the right set or relic. Returns the effect's name.
+function cheatDeath(d) {
+  if (unitItemStats(d).revive && !d.revived) {
+    d.revived = true;
+    d.hp = Math.ceil(maxHitPoints(d) / 2);
+    return 'Phoenix Feather';
+  }
+  if (unitMods(d).unbreakable && !d.cheatedDeath) {
+    d.cheatedDeath = true;
+    d.hp = 1;
+    return 'Unbreakable';
+  }
+  return null;
+}
+
+// Apply damage, on-hit abilities, experience, and a possible defeat. Victory is checked by settleBattlefield().
+function applyDamage(a, d, damage, { counter = false, critical = false, triangle = { state: 'neutral' }, followUp = false, kind = null } = {}) {
+  if (d.dead) return;
+  const removed = Math.min(d.hp, damage), direct = !kind;
+  const event = { type: 'strike', from: a.id, to: d.id, damage, critical, counter, followUp, triangle: triangle.state };
+  d.hp = Math.max(0, d.hp - damage);
+  a.damageDealt += damage;
+  if (a.blockStats) a.blockStats.damage += damage;
+  if (d.blockStats) d.blockStats.taken += removed;
+  if (a.team === 'blue') run.damage += damage;
+  const matchup = triangle.state === 'neutral' ? '' : triangle.state === 'advantage' ? ' (weapon advantage)' : ' (weapon disadvantage)';
+  log((counter ? '↳ ' : '') + escapeHtml(a.name) + (kind === 'lightning' ? ' strikes ' : ' hits ') + escapeHtml(d.name)
+    + ' for <b>' + damage + '</b>' + matchup + (critical ? ' <b>Critical!</b>' : '') + '.');
+  const saved = d.hp <= 0 ? cheatDeath(d) : null;
+  if (saved) {
+    event.saved = saved;
+    log('<b>' + saved + '!</b> ' + escapeHtml(d.name) + ' survives.');
+  }
+  const lethal = d.hp <= 0;
+  event.hp = d.hp;
+  event.lethal = lethal;
+  battleRecord?.events.push(event);
+  if (direct) {
+    const steal = Math.floor(removed * (unitItemStats(a).lifesteal + unitMods(a).lifesteal));
+    const healed = steal > 0 ? restoreHp(a, Math.max(1, steal), 'lifesteal') : 0;
+    if (healed) battleRecord?.events.push({ type: 'heal', to: a.id, amount: healed, hp: a.hp });
+    const thorns = Math.min(a.hp - 1, unitMods(d).thorns);
+    if (thorns > 0) {
+      a.hp -= thorns;
+      battleRecord?.events.push({ type: 'recoil', from: d.id, to: a.id, damage: thorns, hp: a.hp });
+    }
+    if (!counter) stealWeaponOnHit(a, d);
+  }
+  const defeatExp = lethal && a.team !== d.team ? defeatExperience(d) : 0;
+  awardExp(a, Math.floor(removed * experienceRate('experiencePerDamage', 1)) + defeatExp, defeatExp ? 'damage and defeat' : counter ? 'counterattack' : 'damage');
+  if (lethal) defeatUnit(d, a);
+}
+
+// Damage with no attacker behind it: storms and explosions.
+function hurtUnit(u, damage, cause) {
+  if (u.dead) return;
+  u.hp = Math.max(0, u.hp - damage);
+  if (u.blockStats) u.blockStats.taken += damage;
+  floatText(u, '-' + damage, '#ffd0c0');
+  const saved = u.hp <= 0 ? cheatDeath(u) : null;
+  log(escapeHtml(u.name) + ' takes <b>' + damage + '</b> damage from ' + cause + '.' + (saved ? ' <b>' + saved + '!</b>' : ''));
+  if (u.hp <= 0) defeatUnit(u, null, cause);
+}
+
+// Hits that never provoke a counterattack: spells and thrown bombs.
+function strikeFromAfar(a, d, base, kind) {
+  const guard = terrainDefense(d) + unitItemStats(d).defenseBonus + unitMods(d).defense + phalanxGuard(d);
+  const damage = Math.max(1, Math.floor((base - guard) * (isIllusion(a) ? .5 : 1) * (kingShielded(d) ? .5 : 1)));
+  floatText(d, '-' + damage, '#ffffff');
+  if (kind === 'blast') queueBoardEffect({ kind: 'blast', x: d.x, y: d.y, duration: 380 });
+  applyDamage(a, d, damage, { kind });
+}
+
+// Record a defeat once: loot, bounties, kill effects, and a fallen unit's last details.
+function defeatUnit(d, killer, cause = null) {
+  const { weapon, equipment } = d;
+  d.dead = true;
+  d.hp = 0;
+  queueFall(d);
+  const boom = unitMods(d).explode;
+  if (boom) pendingBlasts.push({ x: d.x, y: d.y, damage: boom, name: d.name });
+  if (killer && !killer.dead) {
+    killer.kills++;
+    if (killer.blockStats) killer.blockStats.kills++;
+    gainMomentum(killer);
+    const feast = restoreHp(killer, unitMods(killer).killHeal, 'kill');
+    if (feast) battleRecord?.events.push({ type: 'heal', to: killer.id, amount: feast, hp: killer.hp });
+  }
+  if (d.team === 'red') {
+    if (killer?.team === 'blue') {
+      run.kills++;
+      recordBloodlustKill(killer);
+      if (weapon && itemTierRank(weapon) > 0) addToBag(killer, weapon, 'defeating ' + d.name);
+      const gold = runBonus('goldPerKill') + unitItemStats(killer).goldPerKill + (d.affix ? Number(cfg.game.eliteEnemies?.bountyGold || 0) : 0);
+      if (gold) {
+        setPartyGold(partyGold() + gold);
+        log('The party collects <b>' + gold + ' gold</b>.');
+      }
+    }
+  } else {
+    d.deathLevel = level;
+    d.slainBy = killer?.name || cause;
+    d.lastGear = [weapon, equipment].filter(item => item && !item.illusionCopy).map(item => ({ ...item }));
+    d.bag = [];
+    d.weapon = null;
+    d.equipment = null;
+    if (killer) claimEnemyWeapon(killer, weapon);
+    log(isIllusion(d) ? '<b>' + escapeHtml(d.name) + '</b> shatters.'
+      : '<b>' + escapeHtml(d.name) + '</b> falls for good. Their belongings are lost.');
+  }
+  if (d.team === 'red') log('<b>' + escapeHtml(d.name) + ' is defeated!</b>');
+  if (d.isKing) kingDefeated(d);
+}
+
+// Finish anything a round of damage set off, then see whether the block or the run is over.
+function settleBattlefield() {
+  while (pendingBlasts.length) {
+    const blast = pendingBlasts.shift();
+    present(() => queueBoardEffect({ kind: 'blast', x: blast.x, y: blast.y, duration: 420 }));
+    for (const u of alive().filter(u => distance(u, blast) === 1)) hurtUnit(u, blast.damage, escapeHtml(blast.name) + '’s explosion');
+  }
+  // A King's parting words come after the fight has played out.
+  if (lastWords.length) {
+    const lines = lastWords.splice(0);
+    present(() => showDialogue(lines));
+  }
+  checkBlockVictory();
+  checkRunEnd();
+}
+
+// Equip a fallen unit's weapon on an enemy only if it is compatible and scores higher.
+function claimEnemyWeapon(enemy, w) {
+  if (!w || w.illusionCopy || !weaponCanEquip(enemy, w) || weaponScore(w) <= weaponScore(enemy.weapon)) return;
+  enemy.weapon = clone(w);
+  log('<b>' + escapeHtml(enemy.name) + '</b> picks up ' + itemIcon(w) + ' <b>' + escapeHtml(w.name) + '</b>.');
 }
 
 // The equipped bracelet adds a ranged spell without enabling ordinary healer attacks.
@@ -119,15 +356,11 @@ function hasChainLightning(unit) {
 }
 
 function chainLightningTargets(caster) {
-  return canUnitAct(caster) && hasChainLightning(caster)
-    ? alive('red').filter(enemy => {
-      const range = distance(caster, enemy);
-      return range >= 1 && range <= 3;
-    }) : [];
+  return canUnitAct(caster) && hasChainLightning(caster) ? alive('red').filter(enemy => distance(caster, enemy) <= 3) : [];
 }
 
 function chainLightningPower(caster) {
-  const growth = Math.floor((caster.level - 1) / 3);
+  const growth = Math.floor((caster.level - 1) / 3) + weaponTierIndex();
   return [6 + growth, 4 + growth, 2 + growth];
 }
 
@@ -152,298 +385,209 @@ function chainLightningPath(first) {
 
 function castChainLightning(caster, first) {
   if (!chainLightningTargets(caster).includes(first)) return false;
-  const path = chainLightningPath(first), power = chainLightningPower(caster), hopDelay = 120;
+  const path = chainLightningPath(first), power = chainLightningPower(caster);
   spendUnitAction(caster);
-  for (const [i, target] of path.entries()) {
-    const raw = power[i] - forestDef(target) - unitItemStats(target).defenseBonus;
-    const damage = Math.max(1, isIllusion(caster) ? Math.floor(raw / 2) : raw);
-    applyDamage(caster, target, damage, false, false, { state: 'neutral', damage: 0 }, 0,
-      { kind: 'lightning', origin: path[i - 1] || caster, delay: i * hopDelay });
-  }
-  // Award all hits and kills before closing the block, even if the first hit defeated a King.
-  checkBlockVictory(350 + (path.length - 1) * hopDelay);
-  chainLightningMode = false;
-  healingMode = false;
-  moveOrigin = null;
-  selected = null;
-  inspected = caster;
-  reachable = [];
-  closeActionMenu();
+  path.forEach((target, i) => {
+    queueBoardEffect({ kind: 'lightning', from: path[i - 1] || caster, x: target.x, y: target.y, delay: i * 140, duration: 360 });
+    strikeFromAfar(caster, target, power[i], 'lightning');
+  });
+  clearSelection(caster);
+  settleBattlefield();
   updateUI();
   draw();
   return true;
 }
 
-// Resolve a player attack and possible counter, then spend the action and refresh the board.
-function attack(a, d) {
-  if (!canUnitAct(a) || d?.team !== 'red' || d.dead || !rangeCanHit(a, d)) return;
-  healingMode = false;
-  spendUnitAction(a);
-  resolveExchange(a, d);
-  inspected = a;
-  moveOrigin = null;
-  selected = null;
-  reachable = [];
-  closeActionMenu();
-  checkRunEnd();
-  updateUI();
-  draw();
-}
-
-// Attempt to steal a qualifying enemy weapon if the attacker's bag can accept it.
-function stealWeaponOnHit(a, d) {
-  if (a.team !== 'blue' || d.team !== 'red' || !hasItemAbility(a, 'stealWeapon') || !d.weapon
-    || itemTierRank(d.weapon) < 1)
-    return;
-  let stolen = clone(d.weapon);
-  if (addToBag(a, stolen, 'stealing from ' + d.name)) {
-    d.weapon = clone(baseWeapon(d.type));
-    log('<b>' + a.name + '</b> steals ' + weaponIcon(stolen) + ' <b>' + stolen.name + '</b> from ' + d.name + '.');
-  }
-}
-
-// Move a surviving defender away until the push limit or a blocked tile is reached.
-function pushOpponentOnHit(a, d) {
-  let distanceToPush = unitItemStats(a).pushDistance;
-  if (!distanceToPush || d.dead) return;
-  let dx = Math.sign(d.x - a.x), dy = Math.sign(d.y - a.y);
-  if (dx === 0 && dy === 0) return;
-  let pushed = 0;
-  for (let i = 0; i < distanceToPush; i++) {
-    let nx = d.x + dx, ny = d.y + dy;
-    if (!traversableFor(d, nx, ny) || !openDestination(nx, ny, d)) break;
-    d.x = nx;
-    d.y = ny;
-    pushed++;
-  }
-  if (pushed)
-    log('<b>' + a.name + '</b> pushes ' + d.name + ' ' + pushed + ' square' + (pushed === 1 ? '' : 's') + '.');
-}
-
-// Apply and log damage, resolve on-hit abilities and defeats, and update campaign counters.
-function applyDamage(a, d, damage, counter = false, critical = false, triangle = { state: 'neutral', damage: 0 }, counterIndex = 0, effect = null) {
-  if (d.dead) return;
-  const lightning = effect?.kind === 'lightning';
-  const hpRemoved = Math.max(0, Math.min(d.hp, damage));
-  queueCombatEffect(effect?.origin || a, d, damage, counter, effect?.kind || null, counterIndex, effect?.delay || 0);
-  d.hp -= damage;
-  a.damageDealt += damage;
-  if (a.team === 'blue')
-    run.damage += damage;
-  let tri = triangle.state === 'neutral' ? '' : ' <b>Weapon Triangle: ' + triangleLabel(triangle) + '</b>';
-  log((counter ? '↳ ' : '') + escapeHtml(a.name) + (lightning ? ' strikes with Chain Lightning: ' : ' attacks ') + escapeHtml(d.name) + ' for <b>' + damage + '</b> damage' + tri
-    + (critical ? ' <b>CRITICAL!</b>' : '') + '.');
-  if (!counter && !lightning)
-    stealWeaponOnHit(a, d);
-  const lethal = d.hp <= 0;
-  const damageExp = Math.floor(hpRemoved * experienceRate('experiencePerDamage', 1));
-  const defeatExp = lethal && a.team !== d.team ? defeatExperience(d) : 0;
-  awardExp(a, damageExp + defeatExp, defeatExp ? 'damage and defeat' : counter ? 'counterattack' : 'damage');
-  if (lethal) {
-    d.dead = true;
-    d.hp = 0;
-    if (a.team === 'blue') {
-      a.kills++;
-      run.kills++;
-      if (d.team === 'red') recordBloodlustKill(a);
-      if (d.weapon && itemTierRank(d.weapon) > 0 && !d.weapon.illusionCopy)
-        addToBag(a, d.weapon, 'defeating ' + d.name);
-    } else {
-      d.deathLevel = level;
-      d.bag = [];
-      d.weapon = null;
-      d.equipment = null;
-      claimEnemyWeapon(a, d);
-      log('<b>' + escapeHtml(d.name) + '</b>' + (isIllusion(d) ? ' shatters; untraded loot is lost.'
-        : ' falls permanently on Level ' + level + '; carried items are lost.'));
-    }
-    log('<b>' + d.name + ' is defeated!</b>');
-    if (d.isKing)
-      kingDefeated(d, !lightning);
-    else if (!lightning)
-      checkBlockVictory();
-  } else if (!counter && !lightning)
-    pushOpponentOnHit(a, d);
-}
-
-// Equip a fallen unit's weapon on an enemy only if it is compatible and scores higher.
-function claimEnemyWeapon(enemy, fallen) {
-  let w = fallen.weapon;
-  if (!w || w.illusionCopy || !weaponCanEquip(enemy, w) || weaponScore(w) <= weaponScore(enemy.weapon)) return;
-  let old = enemy.weapon;
-  enemy.weapon = clone(w);
-  log('<b>' + enemy.name + '</b> takes ' + weaponIcon(w) + ' <b>' + w.name + '</b> from ' + fallen.name
-    + ' and equips it.');
-}
-
-// Run the enemy phase, then restore blue actions and apply start-of-turn healing if play continues.
-async function endPlayerTurn() {
-  if (!playerPhase || locked || tradeUnit || shopUnit) return;
-  closeActionMenu();
-  closeTradePanel();
-  moveOrigin = null;
-  healingMode = false;
-  mirrorstepMode = false;
-  grapnelMode = false;
-  chainLightningMode = false;
-  selected = null;
-  reachable = [];
-  playerPhase = false;
-  const enemyTurnBlock = blockState;
-  blockState.turns++;
-  if (isStrategyBlock() && blockState.waves < Number(activeBlock().waves || 3)
-    && blockState.turns % Number(activeBlock().waveInterval || 3) === 0)
-    spawnStrategyWave();
-  updateUI();
-  draw();
-  log('<b>Enemy Phase</b>');
-  healUnitsOnSettlements('red');
-  await sleep(350);
-  // A load or restart may replace this block while the old turn is waiting.
-  if (blockState !== enemyTurnBlock || locked) return;
-  for (const e of alive('red')) {
-    try {
-      takeEnemyAction(e);
-    } catch (error) {
-      console.error('Enemy action failed for ' + e.name, error);
-      log('<b>' + e.name + '</b> cannot act this phase.');
-    }
-    checkRunEnd();
-    draw();
-    await sleep(220);
-    if (blockState !== enemyTurnBlock || locked) return;
-  }
-  await checkRansReinforcements(enemyTurnBlock);
-  if (blockState !== enemyTurnBlock || locked) return;
-  playerPhase = true;
-  // Reset movement and action flags for the new player phase.
-  alive('blue').forEach(u => {
-    u.hasMoved = false;
-    u.hasPerformedAction = false;
-    u.hasPerformedBonusAction = false;
-  });
-  healUnitsOnSettlements('blue');
-  log('<b>Player Phase · Block ' + blockNumber() + ': ' + escapeHtml(currentBlock().name) + '</b>');
-  updateUI();
-  draw();
-}
-
-// Choose a player target, preferring the VIP, and attack or move; healers use separate logic.
-function takeEnemyAction(e) {
-  let targets = alive('blue');
-  if (!targets.length) return;
-  if (isHealer(e)) {
-    enemyHealerTurn(e);
-    return;
-  }
-  let target = targets.sort((a, b) => Number(!!b.isVip) - Number(!!a.isVip)
-    || distance(e, a) - distance(e, b) || a.hp - b.hp)[0];
-  if (rangeCanHit(e, target))
-    enemyAttack(e, target);
-  else
-    moveEnemy(e, target);
-}
-
-// Choose a reachable tile closer by terrain route or grid distance, then try to attack if allowed.
-function moveEnemy(e, t, allowAttack = true) {
-  const routes = mapLayout?.terrainStyle === 'ridges' ? terrainRouteDistances(e, t) : null;
-  const useRoutes = routes?.has(e.y * W + e.x);
-  // Prefer terrain-route distance when available; otherwise use direct grid distance.
-  const score = p =>
-    useRoutes ? (routes.get(p.y * W + p.x) ?? Infinity) : distance(p, t);
-  let best = null, bestD = score(e);
-  for (const p of getReach(e)) {
-    let test = { x: p[0], y: p[1] }, d = score(test);
-    if (d < bestD) {
-      bestD = d;
-      best = p;
-    }
-  }
-  if (best) {
-    e.x = best[0];
-    e.y = best[1];
-    log(e.name + ' advances.');
-    let settlement = siteAt(e.x, e.y);
-    if (settlement)
-      destroySite(e, settlement);
-  }
-  if (allowAttack) {
-    const defender = rangeCanHit(e, t) ? t : routes ? enemiesInRange(e)[0] : null;
-    if (defender)
-      enemyAttack(e, defender);
-  }
-}
-
-// Resolve and log a healer's action for either team. Passive recovery and potions use their own rules.
+// Resolve and log a healer's action for either team, including card effects on the player's side.
 function applyHealing(healer, target) {
-  const critical = Math.random() < criticalChance(healer),
-    amount = healingPower(healer) * (critical ? 2 : 1),
-    before = target.hp;
-  target.hp = Math.min(maxHitPoints(target), before + amount);
-  const restored = target.hp - before;
-  queueHealEffect(healer, target, restored);
-  log('<b>' + escapeHtml(healer.name) + '</b> heals ' + escapeHtml(target.name) + ' for <b>' + restored + '</b> HP'
-    + (critical ? ' <b>CRITICAL HEAL!</b>' : '') + '.');
+  const mods = unitMods(healer), critical = Math.random() < criticalChance(healer), power = healingPower(healer) * (critical ? 2 : 1);
+  let restored = restoreHp(target, power, 'healer');
+  queueHealEffect(healer, target, restored, critical);
+  log('<b>' + escapeHtml(healer.name) + '</b> heals ' + escapeHtml(target.name) + ' for <b>' + restored + '</b> HP' + (critical ? ' <b>Critical heal!</b>' : '') + '.');
+  if (mods.splashHeal) {
+    for (const friend of alive(target.team).filter(u => u !== target && distance(u, target) === 1)) {
+      const splash = restoreHp(friend, Math.min(power, unitMaxHp(friend)) / 2, 'healer');
+      restored += splash;
+      queueHealEffect(target, friend, splash);
+    }
+  }
+  if (mods.healCost) healer.hp = Math.max(1, healer.hp - mods.healCost);
+  const inspire = Number(classTrait('healer').damage || 0) + mods.inspire;
+  if (inspire && !isHealer(target)) target.inspired = inspire;
+  healer.healingDone = (healer.healingDone || 0) + restored;
+  if (healer.blockStats) healer.blockStats.healing += restored;
   if (restored > 0) awardExp(healer, experienceRate('experiencePerHeal', 9), 'healing');
 }
 
-// Approach and heal the most injured teammate, or advance without attacking if no ally needs help.
-function enemyHealerTurn(e) {
-  let wounded = healerTargets(e);
-  if (!wounded.length) {
-    let nearest = alive('blue').sort((a, b) => distance(e, a) - distance(e, b))[0];
-    if (nearest)
-      moveEnemy(e, nearest, false);
+// ---- Turn flow ----
+
+// Refresh one army's actions at the start of its phase.
+function readyArmy(team) {
+  for (const u of alive(team)) {
+    u.hasMoved = false;
+    u.hasPerformedAction = false;
+    u.hasPerformedBonusAction = false;
+    u.movedTiles = 0;
+    u.cantoReady = false;
+    u.tranceUsed = false;
+  }
+}
+
+// Card effects that tick at the start of the player phase. They can wound but never defeat.
+function applyRegeneration() {
+  for (const u of alive('blue')) {
+    const regen = unitMods(u).regen;
+    if (regen > 0) queueHealEffect(u, u, restoreHp(u, regen, 'regen'));
+    else if (regen < 0 && u.hp > 1) {
+      const lost = Math.min(u.hp - 1, -regen);
+      u.hp -= lost;
+      floatText(u, '-' + lost, '#ff8c8c');
+    }
+  }
+}
+
+// Run the enemy phase, then hand the field back to the player.
+async function endPlayerTurn() {
+  if (!playerPhase || locked || tradeUnit || shopUnit || boardBusy()) return;
+  clearSelection();
+  playerPhase = false;
+  const turnBlock = blockState, interrupted = () => blockState !== turnBlock || locked;
+  blockState.turns++;
+  readyArmy('red');
+  updateUI();
+  draw();
+  await showPhaseBanner('red');
+  if (interrupted()) return;
+  if (isStrategyBlock() && blockState.waves < Number(activeBlock().waves || 3)
+    && blockState.turns % Number(activeBlock().waveInterval || 3) === 0) {
+    spawnStrategyWave();
+    dropCrate();
+    draw();
+    await sleep(450);
+  }
+  healUnitsOnSettlements('red');
+  for (const e of alive('red')) {
+    if (interrupted()) return;
+    if (e.dead) continue;
+    try {
+      await takeEnemyAction(e);
+    } catch (error) {
+      console.error('Enemy action failed for ' + e.name, error);
+    }
+    await presentationIdle();
+    settleBattlefield();
+  }
+  if (interrupted()) return;
+  await resolveStorm();
+  await presentationIdle();
+  if (interrupted()) return;
+  await checkRansReinforcements(turnBlock);
+  if (interrupted()) return;
+  playerPhase = true;
+  readyArmy('blue');
+  healUnitsOnSettlements('blue');
+  applyRegeneration();
+  updateUI();
+  draw();
+  await showPhaseBanner('blue');
+  if (!interrupted()) scheduleDeveloperAutoPlay();
+}
+
+// Guards wait for company; Kings hold or march depending on the block.
+function holdsPosition(e) {
+  const turn = blockState.turns;
+  if (e.isKing) return (blockText(activeBlock(), 'kingAI') || 'march') === 'hold' ? turn < 9 : turn < 4;
+  return e.post === 'guard' ? turn < 4 : e.post === 'garrison' ? turn < 2 : false;
+}
+
+// Weigh every attack this enemy can make this turn, including where it would stand.
+function planEnemyAttack(e) {
+  const spots = [{ x: e.x, y: e.y }, ...getReach(e).map(([x, y]) => ({ x, y }))], home = { x: e.x, y: e.y, movedTiles: e.movedTiles };
+  let best = null;
+  for (const foe of alive('blue')) {
+    let place = null, placeScore = -Infinity;
+    for (const spot of spots) {
+      if (!rangeCanHit({ ...e, ...spot }, foe)) continue;
+      const score = terrainDefense(spot) * 2 + (rangeCanHit(foe, { ...e, ...spot }) ? 0 : 3) - distance(spot, home) * .1;
+      if (score > placeScore) [place, placeScore] = [spot, score];
+    }
+    if (!place) continue;
+    // Judge the fight from the tile it would happen on, then put the unit back.
+    Object.assign(e, place, { movedTiles: distance(home, place) });
+    const { attacker, defender } = forecastExchange(e, foe);
+    Object.assign(e, home);
+    const dealt = averageDamage(attacker), taken = defender.hits ? averageDamage(defender) : 0;
+    const score = Math.min(dealt, foe.hp) + (dealt >= foe.hp ? 14 : 0) + (foe.isVip ? 8 : 0) + (isHealer(foe) ? 2 : 0)
+      + (1 - foe.hp / maxHitPoints(foe)) * 4 - taken * .35 - (taken >= e.hp && dealt < foe.hp ? 6 : 0) + placeScore * .5;
+    if (!best || score > best.score) best = { foe, place, score };
+  }
+  return best;
+}
+
+// One enemy turn: strike the best target in reach, or close in, or hold.
+async function takeEnemyAction(e) {
+  if (!alive('blue').length) return;
+  if (isHealer(e)) return enemyHealerTurn(e);
+  const plan = planEnemyAttack(e);
+  if (plan) {
+    await walkUnit(e, plan.place.x, plan.place.y);
+    razeSettlement(e);
+    if (!e.dead && !plan.foe.dead && rangeCanHit(e, plan.foe)) enemyAttack(e, plan.foe);
     return;
   }
-  let target = wounded.sort((a, b) => (a.hp / maxHitPoints(a)) - (b.hp / maxHitPoints(b))
-    || distance(e, a) - distance(e, b))[0];
-  if (!healRangeCanHit(e, target))
-    moveEnemy(e, target, false);
-  if (!target.dead && healRangeCanHit(e, target))
-    applyHealing(e, target);
+  if (holdsPosition(e)) return;
+  const target = alive('blue').sort((a, b) => Number(!!b.isVip) - Number(!!a.isVip) || distance(e, a) - distance(e, b) || a.hp - b.hp)[0];
+  await advanceToward(e, target);
 }
 
-// Resolve one attack from either side. A surviving defender earns counter damage EXP,
-// or a small participation award when they cannot retaliate.
-function resolveExchange(a, d) {
-  const hit = rollDamage(a, d);
-  applyDamage(a, d, hit.damage, false, hit.critical, hit.triangle);
-  if (d.dead) return;
-  if (rangeCanHit(d, a)) {
-    const limit = 1 + Math.min(1, unitItemStats(d).counterBonus);
-    for (let i = 0; i < limit && !a.dead && !d.dead && rangeCanHit(d, a); i++) {
-      const counter = rollDamage(d, a);
-      applyDamage(d, a, counter.damage, true, counter.critical, counter.triangle, i);
-    }
-  } else {
-    awardExp(d, experienceRate('experienceForDefending', 1), 'defending');
+// Take the reachable tile closest to the target by real walking distance.
+async function advanceToward(e, target) {
+  const routes = terrainRouteDistances(e, target);
+  const cost = p => routes.get(p.y * W + p.x) ?? 1000 + distance(p, target);
+  let best = null, bestCost = cost(e);
+  for (const [x, y] of getReach(e)) {
+    const d = cost({ x, y });
+    if (d < bestCost) [best, bestCost] = [{ x, y }, d];
+  }
+  if (!best) return;
+  await walkUnit(e, best.x, best.y);
+  razeSettlement(e);
+}
+
+function razeSettlement(e) {
+  const site = siteAt(e.x, e.y);
+  if (site) destroySite(e, site);
+}
+
+// Heal the most injured teammate in reach, or stay near the front.
+async function enemyHealerTurn(e) {
+  const wounded = healerTargets(e).sort((a, b) => a.hp / maxHitPoints(a) - b.hp / maxHitPoints(b) || distance(e, a) - distance(e, b));
+  const goal = wounded[0] || alive('red').filter(u => u !== e && !isHealer(u)).sort((a, b) => distance(e, a) - distance(e, b))[0];
+  if (!goal) return;
+  if (!wounded[0] ? distance(e, goal) > 2 : !healRangeCanHit(e, goal)) await advanceToward(e, goal);
+  if (wounded[0] && !goal.dead && healRangeCanHit(e, goal)) {
+    applyHealing(e, goal);
+    present(() => boardEffectsIdle());
   }
 }
 
+// In Way of the Shield, an ally beside the VIP takes the hit instead.
 function enemyAttack(a, d) {
-  resolveExchange(a, d);
+  const guard = ruleActive('shield') ? vipBodyguard(d) : null;
+  if (guard) log('<b>' + escapeHtml(guard.name) + '</b> steps in front of ' + escapeHtml(d.name) + '!');
+  const target = guard || d;
+  const record = guard ? resolveInterception(a, guard) : resolveExchange(a, target);
+  if (guard) record.bodyguardFor = d.name;
+  present(() => playExchange(record));
 }
 
-Object.assign(globalThis.BLT.combat, {
-  triangleResult,
-  triangleLabel,
-  isRangedAttacker,
-  rangeCanHit,
-  enemiesInRange,
-  effectClock,
-  queueCombatEffect,
-  animateCombatEffects,
-  drawCombatEffects,
-  rollDamage,
-  attack,
-  stealWeaponOnHit,
-  pushOpponentOnHit,
-  applyDamage,
-  claimEnemyWeapon,
-  endPlayerTurn,
-  takeEnemyAction,
-  moveEnemy,
-  enemyHealerTurn,
-  enemyAttack
-});
+// The bodyguard may stand outside the attacker's usual range, so fight from the VIP's tile.
+function resolveInterception(a, guard) {
+  const vip = vipUnit(), home = [guard.x, guard.y];
+  [guard.x, guard.y] = [vip.x, vip.y];
+  try {
+    return resolveExchange(a, guard);
+  } finally {
+    [guard.x, guard.y] = home;
+  }
+}

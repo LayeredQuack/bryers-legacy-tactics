@@ -1,4 +1,4 @@
-/* Developer-only test controls and their session-local Auto Play driver. */
+/* Developer-only test controls and the Auto Play driver, which the Playtest Lab also uses. */
 
 const developerDialog = document.getElementById('developerToolsDialog');
 const developerRound = document.getElementById('developerRound');
@@ -10,7 +10,7 @@ const DEV_AUTO_SCREEN_DELAY = 1200;
 const DEV_COVER_ROUTE_SLACK = 2;
 let developerBlock = 1;
 let developerBlockControl, developerAutoControl;
-let developerAutoPlay = false, developerAutoTimer = null;
+let developerAutoPlay = false, developerAutoTimer = null, developerActing = false;
 
 // Mount a labeled group of choices; state and presentation do not depend on the caller's feature.
 function mountSegmentedControl(container, { label, choices, value, onChange, describedBy }) {
@@ -49,9 +49,6 @@ function mountSegmentedControl(container, { label, choices, value, onChange, des
   return { setValue, setChoiceDisabled(choice, disabled) { buttons.get(choice).disabled = disabled; } };
 }
 
-globalThis.BLT.ui = globalThis.BLT.ui || {};
-globalThis.BLT.ui.mountSegmentedControl = mountSegmentedControl;
-
 function developerToolsEnabled() {
   return cfg.game.enableDeveloperTools === true;
 }
@@ -72,7 +69,7 @@ function syncDeveloperTools() {
   const enabled = developerToolsEnabled();
   developerMenuItem.hidden = !enabled;
   if (!enabled && developerDialog.open) developerDialog.close();
-  if (developerDialog.open) developerStart.disabled = !mapLayout || (!playerPhase && !locked);
+  if (developerDialog.open) developerStart.disabled = document.getElementById('labStart').disabled = !mapLayout || (!playerPhase && !locked) || boardBusy();
   scheduleDeveloperAutoPlay();
 }
 
@@ -116,6 +113,7 @@ function initDeveloperTools() {
   });
   document.getElementById('developerToolsClose').addEventListener('click', () => developerDialog.close());
   document.getElementById('developerToolsForm').addEventListener('submit', submitDeveloperTestBlock);
+  document.getElementById('labStart').addEventListener('click', runPlaytestLab);
   developerRound.addEventListener('input', () => developerRound.setCustomValidity(''));
   developerDialog.addEventListener('close', () => {
     document.getElementById('settingsButton').focus({ preventScroll: true });
@@ -150,32 +148,37 @@ function canScheduleDeveloperAutoPlay() {
   return developerAutoPlay && developerToolsEnabled() && !!mapLayout
     && ((!locked && playerPhase) || developerAutoVictoryReady() || blockStartPending())
     && !shopUnit && !tradeUnit && !developerDialog.open
-    && !document.getElementById('settingsMenu').classList.contains('show');
+    && !settingsOpen();
 }
 
 // Run one blue action per tick, or handle the Start or Victory Screen after a short preview.
 function scheduleDeveloperAutoPlay() {
-  if (developerAutoTimer !== null || !canScheduleDeveloperAutoPlay()) return;
+  if (simulating || developerAutoTimer !== null || !canScheduleDeveloperAutoPlay()) return;
   const activeTrial = blockState;
   const advancing = developerAutoVictoryReady(), briefing = blockStartPending();
   developerAutoTimer = setTimeout(() => {
     developerAutoTimer = null;
     if (activeTrial !== blockState || !canScheduleDeveloperAutoPlay()) return;
-    if (saveFileBusy) return scheduleDeveloperAutoPlay();
+    if (saveFileBusy || developerActing || boardBusy() || dialogueOpen()) return scheduleDeveloperAutoPlay();
     if (advancing) {
-      if (developerAutoVictoryReady()) autoClaimVictoryReward();
+      if (developerAutoVictoryReady()) autoVictoryStep();
+      scheduleDeveloperAutoPlay();
       return;
     }
     if (briefing) return beginBlock();
     if (locked) return;
     const unit = alive('blue').find(canUnitAct);
-    if (unit) takeDeveloperAutoAction(unit);
-    else void endPlayerTurn();
+    if (!unit) return void endPlayerTurn();
+    developerActing = true;
+    takeDeveloperAutoAction(unit).catch(error => console.error('Auto Play failed', error)).finally(() => {
+      developerActing = false;
+      scheduleDeveloperAutoPlay();
+    });
   }, advancing || briefing ? DEV_AUTO_SCREEN_DELAY : DEV_AUTO_DELAY);
 }
 
 // Prioritize a reachable item, then a tavern, only if both the unit and landing are clear of foes.
-function takeDeveloperSiteAction(unit, moves, foes, kit) {
+async function takeDeveloperSiteAction(unit, moves, foes, kit) {
   const safe = position => foes.every(enemy => distance(enemy, position) > 6);
   if (!safe(unit)) return false;
   let recruit = null, loot = null;
@@ -200,14 +203,10 @@ function takeDeveloperSiteAction(unit, moves, foes, kit) {
   const choice = loot || recruit;
   if (!choice) return false;
   equipDeveloperKit(unit, kit);
-  const origin = [unit.x, unit.y, unit.hasMoved];
-  moveDeveloperUnit(unit, choice.landing);
+  await moveDeveloperUnit(unit, choice.landing);
   if (loot) {
-    // A gear swap can change whether the planned reward fits; don't spend a failed action.
-    if (!visitSite(unit, choice.site)) {
-      [unit.x, unit.y, unit.hasMoved] = origin;
-      return false;
-    }
+    // A gear swap can change whether the planned reward fits. The move stands; the turn goes on from here.
+    if (!visitSite(unit, choice.site)) return false;
     equipDeveloperKit(unit, developerKits(unit)[0]);
   } else {
     hireTavernRecruit(unit, choice.site);
@@ -262,11 +261,10 @@ function developerMovementKey(profile) {
   return [effectiveMove(profile), hasItemAbility(profile, 'crossWater'), hasItemAbility(profile, 'climbMountains')].join(':');
 }
 
-function moveDeveloperUnit(unit, landing) {
+async function moveDeveloperUnit(unit, landing) {
   if (landing.x === unit.x && landing.y === unit.y) return false;
-  unit.x = landing.x;
-  unit.y = landing.y;
   unit.hasMoved = true;
+  await walkUnit(unit, landing.x, landing.y);
   return true;
 }
 
@@ -364,7 +362,7 @@ function planDeveloperApproach(unit, kits, foes, movesFor) {
 
 // Trade one unusable weapon or relic to an adjacent ally (or move next to that ally first).
 // It spends the giver's action, uses a real bag slot, and must improve the receiver's gear.
-function takeDeveloperTradeAction(unit, kits, moves, kit) {
+async function takeDeveloperTradeAction(unit, kits, moves, kit) {
   const gifts = (unit.bag || []).filter(item => item && !item.illusionCopy && (isWeapon(item)
     ? !kits.some(candidate => weaponCanEquip(candidate.profile, item)) : isEquipment(item) && !equipmentCanEquip(unit, item)));
   if (!gifts.length) return false;
@@ -391,10 +389,10 @@ function takeDeveloperTradeAction(unit, kits, moves, kit) {
   }
   if (!best) return false;
   equipDeveloperKit(unit, kit);
-  moveDeveloperUnit(unit, best.landing);
+  await moveDeveloperUnit(unit, best.landing);
   unit.bag.splice(unit.bag.indexOf(best.item), 1);
   (best.ally.bag ||= []).push(best.item);
-  log('<b>' + escapeHtml(unit.name) + '</b> trades ' + weaponIcon(best.item) + ' <b>' + escapeHtml(best.item.name)
+  log('<b>' + escapeHtml(unit.name) + '</b> trades ' + itemIcon(best.item) + ' <b>' + escapeHtml(best.item.name)
     + '</b> to ' + escapeHtml(best.ally.name) + '.');
   equipDeveloperKit(best.ally, best.kit);
   finishDeveloperAction(unit);
@@ -410,18 +408,39 @@ function developerLightningTarget(profile) {
   return best;
 }
 
+// Drink, throw, or read whatever is clearly worth using right now.
+function takeDeveloperSupplies(unit) {
+  for (const [index, item] of (unit.bag || []).entries()) {
+    const s = item.stats || {};
+    const worth = s.healAmount ? unit.hp * 5 < maxHitPoints(unit) * 2 : s.bombDamage ? bombTargets(unit, item).length > 1 : s.levels || s.blockDamage;
+    if (worth && !consumableIssue(unit, item) && useBagItem(index)) return unit.hasPerformedAction;
+  }
+  return false;
+}
+
+// The VIP keeps away from the enemy and close to an ally who can step in front.
+async function takeDeveloperVipAction(unit, foes) {
+  const friends = alive('blue').filter(u => u !== unit), spots = [{ x: unit.x, y: unit.y }, ...getReach(unit).map(([x, y]) => ({ x, y }))];
+  const score = p => Math.min(9, ...foes.map(foe => distance(p, foe))) + Math.min(2, friends.filter(u => distance(p, u) === 1).length) * 1.5 + terrainDefense(p);
+  await moveDeveloperUnit(unit, spots.reduce((best, p) => score(p) > score(best) ? p : best));
+  const friend = isHealer(unit) && woundedAlliesInHealRange(unit)[0], foe = foes.find(target => rangeCanHit(unit, target) && !rangeCanHit(target, unit));
+  if (friend) healUnit(unit, friend);
+  else if (foe) attack(unit, foe);
+  else finishDeveloperAction(unit);
+}
+
+// Walk onto an unlit beacon or a supply crate when one is within reach.
+async function takeDeveloperErrand(unit, moves) {
+  const landing = moves.find(p => { const site = siteAt(p.x, p.y); return site?.kind === 'crate' || site?.kind === 'beacon' && unlitBeacons().includes(site); });
+  if (!landing) return false;
+  await moveDeveloperUnit(unit, landing);
+  if (!unit.hasPerformedAction) finishDeveloperAction(unit);
+  return true;
+}
+
 // Safe sites, good attacks and needed heals take priority; use quiet turns for useful trades.
-function takeDeveloperAutoAction(unit) {
-  closeActionMenu();
-  selected = null;
-  inspected = unit;
-  reachable = [];
-  moveOrigin = null;
-  teleportMode = false;
-  mirrorstepMode = false;
-  healingMode = false;
-  grapnelMode = false;
-  chainLightningMode = false;
+async function takeDeveloperAutoAction(unit) {
+  clearSelection(unit);
   const foes = alive('red').sort((a, b) => a.hp - b.hp);
   if (bonusActionAvailable(unit)) {
     // Use the Crown already equipped; bonus movement and bonus acting are mutually exclusive.
@@ -437,10 +456,7 @@ function takeDeveloperAutoAction(unit) {
     if (goal && moves.length) {
       const routes = terrainRouteDistances(unit, goal);
       const landing = developerCoveredProgress(unit, moves, p => routes.get(p.y * W + p.x) ?? Infinity)?.landing;
-      if (landing && moveDeveloperUnit(unit, landing)) {
-        captureStronghold(unit);
-        if (isBladeBlock() && blockState.strongholdCaptured) checkBlockVictory();
-      }
+      if (landing) await moveDeveloperUnit(unit, landing);
     }
     finishDeveloperAction(unit);
     return;
@@ -454,7 +470,8 @@ function takeDeveloperAutoAction(unit) {
     return moveCache.get(key);
   };
   const moves = movesFor(primary.profile);
-  if (takeDeveloperSiteAction(unit, moves, foes, primary)) return;
+  if (unit.isVip && !bonusActionAvailable(unit)) return takeDeveloperVipAction(unit, foes);
+  if (takeDeveloperSupplies(unit) || await takeDeveloperErrand(unit, moves) || await takeDeveloperSiteAction(unit, moves, foes, primary) || locked) return;
 
   const healer = isHealer(unit);
   const wounded = healer ? healerTargets(unit).sort((a, b) => a.hp / maxHitPoints(a) - b.hp / maxHitPoints(b)) : [];
@@ -470,7 +487,7 @@ function takeDeveloperAutoAction(unit) {
         const enemy = developerLightningTarget({ ...kit.profile, x: landing.x, y: landing.y });
         if (!enemy) continue;
         equipDeveloperKit(unit, kit);
-        moveDeveloperUnit(unit, landing);
+        await moveDeveloperUnit(unit, landing);
         if (castChainLightning(unit, enemy)) return;
         // Do not allow a second movement if an unexpected gear/target change made the cast illegal.
         finishDeveloperAction(unit);
@@ -478,7 +495,7 @@ function takeDeveloperAutoAction(unit) {
       }
     }
   }
-  if (!capture && !healLanding && (!hit || hit.matchup < 0) && takeDeveloperTradeAction(unit, kits, moves, primary)) return;
+  if (!capture && !healLanding && (!hit || hit.matchup < 0) && await takeDeveloperTradeAction(unit, kits, moves, primary)) return;
   const approach = !healer && !capture && (!hit || hit.matchup < 0)
     ? planDeveloperApproach(unit, kits, foes, movesFor) : null;
   const chosenHit = approach ? null : hit;
@@ -497,10 +514,7 @@ function takeDeveloperAutoAction(unit) {
     if (!landing) landing = developerHoldInCover(unit, moves);
   }
   equipDeveloperKit(unit, chosenHit?.kit || approach?.kit || primary);
-  if (landing && moveDeveloperUnit(unit, landing) && capture) {
-    captureStronghold(unit);
-    checkBlockVictory();
-  }
+  if (landing) await moveDeveloperUnit(unit, landing);
   if (!locked) {
     if (chosenHit) { attack(unit, chosenHit.foe); return; }
     const friend = healLanding && wounded.find(target => healRangeCanHit(unit, target));

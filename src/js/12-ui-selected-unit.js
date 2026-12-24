@@ -1,165 +1,210 @@
-/* Phase 3, Step 12: Selected Unit readout and action-button presentation. */
+/* The side panel (unit, terrain, or mission), the command menu beside a unit, and the attack forecast. */
 
-// Build the selected tile readout with terrain rules, defense, and settlement status.
-function terrainInfo(target) {
-  let code = tile(target.x, target.y),
-    theme = currentTheme(),
-    labels = { G: 'Open Ground', F: 'Forest', M: 'Mountain', W: 'Water', B: 'Bridge' },
-    details = {
-      G: 'Traversable open terrain.',
-      F: 'Traversable. Units on forest tiles take 1 less damage.',
-      M: 'Requires equipped climbing boots or a climbing relic. Units on mountains can be attacked only by ranged attackers.',
-      W: 'Requires an equipped water-crossing relic. Bridges can be crossed without one.',
-      B: 'A crossing open to all units. No water-crossing relic is required.'
-    },
-    s = siteAt(target.x, target.y),
-    destroyed = s && isDestroyed(s),
-    defense = (code === 'F' ? 1 : 0) + (s && s.kind === 'castle' && !destroyed ? Number((cfg.game.mapGeneration
-      || {}).castleDefense ?? 2) : 0);
-  let html = '<div class="unitName">' + escapeHtml(theme.label) + ' Theme — ' + labels[code]
-    + '</div><div class="stat"><span>Coordinates</span><b>' + target.x + ', ' + target.y
-    + '</b></div><div class="stat"><span>Movement</span><b>' + (code === 'M' ? 'Climbing gear required'
-    : code === 'W' ? 'Water-crossing relic required'
-    : 'Passable') + '</b></div><div class="stat"><span>Defense</span><b>'
-    + (defense ? '−' + defense + ' damage' : 'None') + '</b></div><p class="help">' + details[code] + '</p>';
-  if (s) {
-    const landform = s.landform === 'valley' ? 'Valley floor'
-      : s.landform === 'foothill' ? 'Mountain foothills' : '';
-    html += '<div class="stat"><span>Settlement</span><b>' + escapeHtml(s.name) + '</b></div>' + (landform
-      ? '<div class="stat"><span>Setting</span><b>' + landform + '</b></div>' : '')
-      + '<div class="stat"><span>Status</span><b>' + (destroyed ? 'Ruins — no benefits'
-      : visited.has(siteKey(s)) ? 'Visited' : 'Unvisited') + '</b></div>' + (s.kind === 'castle' && !destroyed
-      ? '<p class="help">Castle tiles reduce incoming damage by ' + Number((cfg.game.mapGeneration
-      || {}).castleDefense
-      ?? 2) + '. Units on intact settlements recover ' + Math.round(settlementTurnHealFraction() * 100)
-      + '% maximum HP at the start of their team turn.</p>' : destroyed ? ''
-      : '<p class="help">Its possible reward is hidden and rolls from the campaign-level settlement loot table. Units on intact settlements recover '
-      + Math.round(settlementTurnHealFraction() * 100) + '% maximum HP at the start of their team turn.</p>');
-  }
-  return html;
-}
+const meter = (value, max, tone = '') => '<span class="hpbar ' + tone + '"><i class="' + (value * 4 <= max ? 'low' : value * 2 <= max ? 'mid' : '')
+  + '" style="width:' + hpShare(value, max) + '%"></i></span>';
 
-// Build the selected unit readout, including stats, gear, bag contents, and action state.
-function unitInfo(target) {
-  let t = stat(target.type),
-    max = maxHitPoints(target),
-    ws = unitItemStats(target),
-    { low, high } = damageRange(target, ws),
-    weapon = target.weapon,
-    equipment = target.equipment,
-    need = target.team === 'red' ? unitExperience(target) + ' banked'
-      : target.level < cfg.game.maxUnitLevel ? unitExperience(target) + ' / ' + (target.level * 100) : 'MAX',
-    team = target.isVip ? 'Protected VIP' : isIllusion(target) ? 'Azure illusion'
-      : target.team === 'blue' ? 'Azure unit' : 'Crimson enemy';
-  let bag = '';
-  if (target.team === 'blue') {
-    let items = target.bag || [];
-    // Build one tile per bag item and include only the use or equip control that applies.
-    let tiles = items.map((item, i) => {
-      let action = potionItem(item) ? '<button type="button" ' + (!canUnitAct(target) || tradeUnit || shopUnit ? 'disabled' : '')
-        + ' data-action="bag-use" data-index="' + i + '">Use</button>' : (weaponCanEquip(target, item)
-        || equipmentCanEquip(target, item) ? '<button type="button" data-action="bag-equip" data-index="' + i
-        + '">Equip</button>' : '');
-      return '<div class="bagTile" title="' + escapeHtml(item.name) + ' — ' + escapeHtml(item.description || '')
-        + (isBloodlustRing(item) ? ' ' + escapeHtml(itemEffects(item)) : '')
-        + '"><span class="bagTileIcon">' + weaponIcon(item) + '</span><span class="bagTileName">'
-        + escapeHtml(item.name) + (item.illusionCopy ? ' (Copy)' : '') + '</span>' + action + '</div>';
-    }).join('');
-    bag = '<div class="stat"><span>Bag</span><b>' + items.length + ' / ' + bagCapacity() + ' items</b></div>'
-      + (items.length ? '<div class="bagGrid" aria-label="Unit bag items">' + tiles + '</div>'
-      : '<p class="bagEmpty">No items in bag.</p>');
-  }
-  let support = isHealer(target) ? '<div class="stat"><span>Healing</span><b>+' + healingPower(target)
-    + ' HP · Range ' + stat(target.type).healMinRange + '–' + stat(target.type).healMaxRange
-    + '</b></div><p class="help">' + (hasChainLightning(target)
-      ? 'Choose Heal Ally or use Chain Lightning to damage enemies.'
-      : 'Healers cannot make regular attacks. Choose Heal Ally to restore a wounded teammate.') + '</p>'
-    : '';
-  const spell = hasChainLightning(target) ? '<div class="stat"><span>Chain Lightning</span><b>'
-    + chainLightningPower(target).join(' / ') + ' damage · Range 1–3</b></div>' : '';
-  let slots = '<div class="equipmentSlots"><div class="equipmentSlot"><span class="equipmentLabel">Equipped Weapon</span><span class="equipmentIcon">'
-    + weaponIcon(weapon) + '</span><span class="equipmentName">' + escapeHtml(weapon?.name || 'None') + (weapon?.illusionCopy ? ' (Copy)' : '')
-    + '</span></div><div class="equipmentSlot"><span class="equipmentLabel">Equipped Item</span><span class="equipmentIcon">'
-    + (equipment ? weaponIcon(equipment) : '—') + '</span><span class="equipmentName">'
-    + (equipment ? escapeHtml(equipment.name) + (equipment.illusionCopy ? ' (Copy)' : '') : 'None') + '</span></div></div>';
-  return '<div class="unitName">' + (target.isKing ? '♛ ' : '') + icon(target) + ' ' + escapeHtml(target.name)
-    + ' — ' + escapeHtml(t.label) + ' <span class="tag">Lv ' + target.level
-    + '</span></div><div class="stat"><span>Side</span><b>' + team
-    + '</b></div><div class="hpbar"><i style="width:' + clamp(target.hp / max * 100, 0, 100)
-    + '%"></i></div><div class="stat"><span>HP</span><b>' + target.hp + ' / ' + max
-    + '</b></div><div class="stat"><span>Damage</span><b>' + (isHealer(target) ? '—'
-    : low + '–' + high + (isIllusion(target) ? ' × ½' : ''))
-    + '</b></div><div class="stat"><span>Crit chance</span><b>' + Number((criticalChance(target, ws) * 100).toFixed(2)) + '%'
-    + '</b></div><div class="stat"><span>Move / Range</span><b>' + effectiveMove(target) + ' / '
-    + effectiveMinRange(target) + '–' + effectiveMaxRange(target) + '</b></div>' + slots
-    + '<div class="stat"><span>Weapon type</span><b>' + weaponIcon(weapon) + ' '
-    + escapeHtml(weaponTypeLabel(weapon)) + '</b></div><div class="stat"><span>Item effects</span><b>'
-    + escapeHtml(itemEffects(weapon) + (equipment ? ' · ' + itemEffects(equipment) : ''))
-    + '</b></div><div class="stat"><span>Action state</span><b>' + (bonusActionAvailable(target) ? 'Bonus action ready' : target.hasPerformedAction ? 'Done'
-    : target.hasMoved ? 'Moved — choose action' : 'Ready') + '</b></div><div class="stat"><span>EXP</span><b>'
-    + (isIllusion(target) ? 'Goes to ' + escapeHtml(illusionOwner(target)?.name || 'original') : need) + '</b></div>'
-    + (isIllusion(target) ? '<p class="help">Copies cannot be traded or sold. Genuine bag loot returns to the original at victory if there is room.</p>' : '') + support + spell + bag + (target.isKing
-    ? '<p class="help">Instructor King — defeating this unit clears the current level.</p>' : '');
-}
-
-// Choose the placeholder, terrain readout, or unit readout for the Selected Unit pane.
 function renderSelectedUnit(target) {
-  let box = document.getElementById('unitInfo');
-  if (!target)
-    box.innerHTML = '<span class="muted">Click any unit or unoccupied tile to inspect it. Select an unspent blue unit to move, attack, trade, visit, or wait.</span>';
-  else
-    box.innerHTML = target.kind === 'tile' ? terrainInfo(target) : unitInfo(target);
+  const host = document.getElementById('unitPanel');
+  if (!target || target.dead) host.innerHTML = missionInfo();
+  else host.innerHTML = target.kind === 'tile' ? terrainInfo(target) : unitInfo(target);
 }
 
-// Show or hide action buttons according to the selected unit and board state.
-function renderUnitActions(u, hint = 'Choose the unit’s post-move action.') {
-  let menu = document.getElementById('actionMenu'),
-    site = siteAt(u.x, u.y),
-    attack = document.getElementById('actionAttack'),
-    heal = document.getElementById('actionHeal'),
-    trade = document.getElementById('actionTrade'),
-    teleport = document.getElementById('actionTeleport'),
-    mirrorstep = document.getElementById('actionMirrorstep'),
-    clock = document.getElementById('actionIllusion'),
-    grapnel = document.getElementById('actionGrapnel'),
-    lightning = document.getElementById('actionChainLightning'),
-    shop = document.getElementById('actionShop'),
-    visit = document.getElementById('actionVisit'),
-    undo = document.getElementById('actionUndo');
-  const bonus = bonusActionAvailable(u);
-  document.getElementById('actionMenuTitle').textContent = u.name + (bonus ? ' — Bonus Action' : ' — Actions');
-  document.getElementById('actionMenuHint').textContent = bonus && hint === 'Choose the unit’s post-move action.'
-    ? 'Choose one more action or click a highlighted tile for one extra move.' : hint;
-  attack.hidden = enemiesInRange(u).length === 0;
-  lightning.hidden = !hasChainLightning(u);
-  lightning.disabled = !chainLightningTargets(u).length;
-  lightning.title = 'Choose an enemy within 3 tiles; the spell can jump twice, up to 2 tiles per jump.';
-  heal.hidden = !isHealer(u) || woundedAlliesInHealRange(u).length === 0;
-  trade.hidden = adjacentFriends(u).length === 0;
-  teleport.hidden = !hasItemAbility(u, 'teleportToFriendly') || alive('blue').filter(v => v !== u).length === 0;
-  mirrorstep.hidden = u.equipment?.id !== MIRRORSTEP_RING;
-  mirrorstep.disabled = !mirrorstepTargets(u).length;
-  mirrorstep.textContent = !relicCharged(u, MIRRORSTEP_RING) ? 'Mirrorstep (Spent)'
-    : mirrorstep.disabled ? 'Mirrorstep (No Valid Ally)' : 'Mirrorstep';
-  clock.hidden = u.equipment?.id !== CLOCK_OF_ILLUSION || isIllusion(u) || u.isVip;
-  clock.disabled = !illusionLanding(u);
-  clock.textContent = !relicCharged(u, CLOCK_OF_ILLUSION) ? 'Create Illusion (Spent)'
-    : clock.disabled ? 'Create Illusion (Unavailable)' : 'Create Illusion';
-  if (!clock.hidden) clock.title = clock.disabled ? 'The Clock is spent, an illusion is already active, or no adjacent tile is open.'
-    : 'Blink to the first open adjacent tile. The illusion can act next Player Phase.';
-  grapnel.hidden = u.equipment?.id !== GRAPNEL_BRACER;
-  grapnel.disabled = !grapnelTargets(u).length;
-  grapnel.textContent = relicCharged(u, GRAPNEL_BRACER) ? 'Grapnel Pull' : 'Grapnel Pull (Spent)';
-  shop.hidden = !canShopSite(u);
-  shop.textContent = site?.kind === 'tavern' ? 'Enter Tavern' : 'Shop';
-  visit.hidden = !canVisitSite(site);
-  undo.hidden = !(moveOrigin && moveOrigin.unit === u);
-  menu.hidden = false;
+// ---- Mission card ----
+
+function objectiveItems() {
+  return objectiveList().map(entry => '<li class="' + (entry.done ? 'done' : '') + '"><i aria-hidden="true">' + (entry.done ? '✔' : '') + '</i><span>' + escapeHtml(entry.text)
+    + '</span>' + (entry.progress && !entry.done ? '<b>' + escapeHtml(entry.progress) + '</b>' : '') + '</li>').join('');
 }
 
-// Hide the unit action panel without changing game state.
+function bonusText() {
+  const bonus = blockText(currentBlock(), 'bonus');
+  return bonus ? '<p class="bonus ' + (blockState.bonusMet ? 'done' : '') + '"><b>Bonus</b> ' + escapeHtml(bonus.text)
+    + '<em>' + (blockState.bonusMet ? '✔ +' + bonusGold() + 'g' : [bonusProgress(), '+' + bonusGold() + 'g'].filter(Boolean).join(' · ')) + '</em></p>' : '';
+}
+
+function ruleCards() {
+  return blockRules().map(rule => '<div class="rule"><b>' + escapeHtml(rule.name) + '</b><p>' + escapeHtml(rule.text) + '</p></div>').join('');
+}
+
+function missionInfo() {
+  const omen = currentOmen(), turns = turnsUntilReinforcements();
+  return '<h2 class="panel-title">Mission</h2><ul class="objectives">' + objectiveItems() + '</ul>' + bonusText() + ruleCards()
+    + (omen ? '<div class="rule omen"><b>Omen: ' + escapeHtml(omen.name) + '</b><p>' + escapeHtml(omen.text) + ' <em>' + escapeHtml(omen.reward) + '</em></p></div>' : '')
+    + (turns === null ? '' : '<p class="warning">' + (turns ? 'The King calls for reinforcements in <b>' + turns + (turns === 1 ? ' turn' : ' turns') + '</b>.' : 'Reinforcements arrive after this turn!') + '</p>')
+    + '<p class="hint">Click one of your units to move it. Click an enemy to see its reach.</p>';
+}
+
+// ---- Terrain ----
+
+const TERRAIN_INFO = Object.freeze({
+  G: ['Open Ground', 'Easy walking, no cover.'], F: ['Forest', 'Units here take 1 less damage.'], B: ['Bridge', 'Anyone can cross here.'],
+  M: ['Mountain', 'Only units with climbing gear can enter. Only ranged attacks can hit them.'], W: ['Water', 'Only units with a water relic can cross.']
+});
+const SITE_INFO = Object.freeze({
+  town: 'Visit once for a gift.', castle: 'Visit once for a gift. Units here take less damage.', shop: 'Buy and sell gear with party gold.', tavern: 'Hire one recruit per block.',
+  fortress: 'An enemy base. Strong cover.', stronghold: 'Move onto this tile to capture it.', beacon: 'End a move here to light it.', crate: 'End a move here to open it. Enemies smash it.'
+});
+
+function terrainInfo({ x, y }) {
+  const [name, text] = TERRAIN_INFO[tile(x, y)] || TERRAIN_INFO.G, site = siteAt(x, y), ruined = isDestroyed(site), guard = terrainDefense({ x, y });
+  const rows = '<li><span>Cover</span><b>' + (guard ? '−' + guard + ' damage taken' : 'None') + '</b></li>'
+    + (isSettlement(site) ? '<li><span>Shelter</span><b>+' + Math.round(settlementTurnHealFraction() * 100) + '% HP each turn</b></li>' : '')
+    + (site && VISITABLE_SITES.includes(site.kind) ? '<li><span>Gift</span><b>' + (ruined ? 'Lost' : canVisitSite(site) ? 'Waiting' : 'Claimed') + '</b></li>' : '');
+  return '<h2 class="panel-title">' + escapeHtml(site ? site.name : name) + '</h2><p>' + escapeHtml(ruined ? 'In ruins. No benefits remain.' : site ? SITE_INFO[site.kind] || text : text)
+    + '</p><ul class="facts">' + rows + '</ul>' + (site ? '<p class="hint">' + name + '</p>' : '');
+}
+
+// ---- Units ----
+
+function rangeText(u) {
+  const near = isHealer(u) ? Number(stat(u.type).healMinRange ?? 1) : effectiveMinRange(u), far = isHealer(u) ? effectiveHealRange(u) : effectiveMaxRange(u);
+  return near === far ? String(far) : near + '–' + far;
+}
+
+// Everything temporary that is changing this unit right now.
+function unitTags(u) {
+  const tags = [], affix = eliteAffix(u), add = (when, label, text, tone = '') => { if (when) tags.push('<span class="tag ' + tone + '" title="' + escapeHtml(text) + '">' + escapeHtml(label) + '</span>'); };
+  add(u.isKing, 'King', 'Defeat the King to win most blocks.', 'gold');
+  add(u.isVip, 'VIP', 'If this unit falls, the run is over.', 'green');
+  add(u.captain, 'Captain', 'Enemies within ' + CAPTAIN_RANGE + ' tiles deal +' + captainAura() + ' damage. The King takes half damage while a Captain lives.', 'gold');
+  add(affix, affix?.name || '', (affix?.text || '') + ' Bounty: ' + Number(cfg.game.eliteEnemies?.bountyGold || 0) + ' gold.', 'violet');
+  add(isIllusion(u), 'Illusion', 'Deals half damage and fades after the block.', 'violet');
+  add(kingShielded(u), 'Shielded', 'Takes half damage while a Captain lives.');
+  add(u.inspired, 'Inspired +' + u.inspired, 'Extra damage in the next fight.', 'green');
+  add(u.momentum, 'Momentum +' + u.momentum, 'Extra damage for this block.', 'red');
+  add(u.blockDamage, 'Wrath +' + u.blockDamage, 'Extra damage for this block.', 'red');
+  add(phalanxGuard(u), 'Guarded −' + phalanxGuard(u), 'Heavy Infantry nearby reduce damage taken.');
+  add(chargeBonus(u), 'Charge +' + chargeBonus(u), 'Extra damage for the distance covered this turn.', 'red');
+  add(cantoAvailable(u), 'Canto', 'May still move.', 'green');
+  return tags.length ? '<div class="tags">' + tags.join('') + '</div>' : '';
+}
+
+function gearRow(item, label) {
+  return '<div class="gear' + (item ? '' : ' empty') + '">' + itemIcon(item) + '<div><small>' + label + '</small><b>' + escapeHtml(item?.name || 'None') + '</b>'
+    + (item ? '<span>' + escapeHtml(itemEffects(item)) + '</span>' : '') + '</div></div>';
+}
+
+function bagRow(u, item, i) {
+  const equip = weaponCanEquip(u, item) || equipmentCanEquip(u, item), usable = itemType(item) === 'consumable', issue = usable ? consumableIssue(u, item) : '';
+  const busy = tradeUnit || shopUnit || locked || !playerPhase;
+  const button = usable ? '<button type="button" class="small" data-action="bag-use" data-index="' + i + '"' + (issue ? ' disabled title="' + escapeHtml(issue) + '"' : '') + '>Use</button>'
+    : equip ? '<button type="button" class="small" data-action="bag-equip" data-index="' + i + '"' + (busy ? ' disabled' : '') + '>Equip</button>' : '<small class="cannot">Can’t equip</small>';
+  return '<li class="gear">' + itemIcon(item) + '<div><b>' + escapeHtml(item.name) + (item.illusionCopy ? ' (copy)' : '') + '</b><span>' + escapeHtml(itemEffects(item)) + '</span></div>' + button + '</li>';
+}
+
+function unitInfo(u) {
+  const max = maxHitPoints(u), healer = isHealer(u), blue = u.team === 'blue', trait = classTrait(u.type), topLevel = u.level >= cfg.game.maxUnitLevel;
+  const stats = [healer ? ['Heal', healingPower(u) >= 999 ? 'Full' : healingPower(u)] : ['Damage', damageText(damageRange(u))], ['Crit', percent(criticalChance(u))], ['Speed', effectiveSpeed(u)],
+    ['Move', effectiveMove(u)], ['Range', rangeText(u)], ['Guard', signed(unitItemStats(u).defenseBonus + unitMods(u).defense + terrainDefense(u) - unitItemStats(u).damageTaken - unitMods(u).damageTaken)]];
+  return '<div class="unit-head tone-' + unitPalette(u) + '">' + portraitHtml(u) + '<div><h2>' + escapeHtml(u.name) + '</h2><p>Lv ' + u.level + ' ' + escapeHtml(stat(u.type).label) + '</p>'
+    + '<div class="hp-line"><b>HP ' + u.hp + '<small>/' + max + '</small></b>' + meter(u.hp, max) + '</div>'
+    + (blue ? '<div class="hp-line"><b>EXP ' + (topLevel ? 'MAX' : unitExperience(u) + '<small>/' + experienceToLevel(u.level) + '</small>') + '</b><span class="expbar"><i style="width:' + (topLevel ? 100 : hpShare(unitExperience(u), experienceToLevel(u.level))) + '%"></i></span></div>' : '')
+    + '</div></div>' + unitTags(u)
+    + '<ul class="stats">' + stats.map(([label, value]) => '<li><span>' + label + '</span><b>' + value + '</b></li>').join('') + '</ul>'
+    + (trait.name ? '<p class="trait"><b>' + escapeHtml(trait.name) + '</b> ' + escapeHtml(trait.text) + '</p>' : '')
+    + gearRow(u.weapon, weaponTypeLabel(u.weapon)) + (blue || u.equipment ? gearRow(u.equipment, 'Relic') : '')
+    + (blue ? '<h3 class="bag-title">Bag <span>' + (u.bag || []).length + '/' + bagCapacity() + '</span></h3>'
+      + (u.bag?.length ? '<ul class="bag">' + u.bag.map((item, i) => bagRow(u, item, i)).join('') + '</ul>' : '<p class="hint">Empty</p>') : '');
+}
+
+// ---- Command menu ----
+
+const commandMenu = document.getElementById('commandMenu');
+
+// List only what this unit can do from here, in the order players reach for.
+function unitCommands(u) {
+  const site = siteAt(u.x, u.y), list = [], add = (when, action, icon, label) => { if (when) list.push([action, icon, label]); };
+  add(enemiesInRange(u).length, 'attack', itemSprite(u.weapon), 'Attack');
+  add(woundedAlliesInHealRange(u).length, 'heal', itemSprite(u.weapon), 'Heal');
+  add(chainLightningTargets(u).length, 'lightning', itemSprite(u.equipment), 'Chain Lightning');
+  add(teleportTargets(u).length, 'teleport', itemSprite(u.equipment), 'Teleport');
+  add(mirrorstepTargets(u).length, 'mirrorstep', itemSprite(u.equipment), 'Swap places');
+  add(grapnelTargets(u).length, 'grapnel', itemSprite(u.equipment), 'Grapple');
+  add(illusionLanding(u), 'illusion', itemSprite(u.equipment), 'Illusion');
+  add(canVisitSite(site), 'visit', 'family-fortune', 'Visit');
+  add(canShopSite(u), 'shop', 'family-fortune', site?.kind === 'tavern' ? 'Tavern' : 'Shop');
+  add(adjacentFriends(u).length, 'trade', null, 'Trade');
+  list.push(['wait', null, 'Wait']);
+  add(moveOrigin?.unit === u, 'undo', null, 'Undo move');
+  return list;
+}
+
+function renderUnitActions(u) {
+  if (simulating) return;
+  commandMenu.innerHTML = unitCommands(u).map(([action, icon, label]) => '<button type="button" role="menuitem" data-action="command-' + action + '">'
+    + (icon ? iconSprite(icon) : '<span class="icon icon-none"></span>') + '<span>' + label + '</span></button>').join('');
+  commandMenu.hidden = false;
+  placeBoardPopups();
+  if (!tileInView(u, 1)) centerBattlefield(u);
+  if (!developerAutoPlay) commandMenu.querySelector('button').focus({ preventScroll: true });
+}
+
 function hideUnitActions() {
-  let m = document.getElementById('actionMenu');
-  if (m)
-    m.hidden = true;
+  if (!commandMenu.hidden && commandMenu.contains(document.activeElement)) boardViewport.focus({ preventScroll: true });
+  commandMenu.hidden = true;
+  commandMenu.replaceChildren();
+}
+
+// Keep the menu beside its unit, on whichever side has room.
+function placeBoardPopups() {
+  if (!actionUnit || commandMenu.hidden) return;
+  const size = tileSize(), { offsetWidth: w, offsetHeight: h } = commandMenu, gap = 10;
+  const viewLeft = boardViewport.scrollLeft, viewTop = boardViewport.scrollTop, right = (actionUnit.x + 1) * size + gap;
+  const left = right + w <= viewLeft + boardViewport.clientWidth ? right : actionUnit.x * size - w - gap;
+  commandMenu.style.left = Math.max(viewLeft + 4, left) + 'px';
+  commandMenu.style.top = clamp((actionUnit.y + .5) * size - h / 2, viewTop + 4, Math.max(viewTop + 4, viewTop + boardViewport.clientHeight - h - 4)) + 'px';
+}
+
+// ---- Forecast ----
+
+const forecastPanel = document.getElementById('forecast');
+
+function forecastOpen() {
+  return !forecastPanel.hidden;
+}
+
+function closeForecast() {
+  if (forecastPanel.hidden) return false;
+  forecastPanel.hidden = true;
+  forecastPanel.replaceChildren();
+  if (targeting) targeting.foe = null;
+  return true;
+}
+
+// Show what the exchange will look like before the player commits.
+function openForecast(u, foe) {
+  if (simulating || !targeting) return false;
+  if (targeting.foe === foe && forecastOpen()) return confirmForecast();
+  targeting.foe = foe;
+  const { attacker, defender } = forecastExchange(u, foe);
+  faceToward(u, foe);
+  const side = (p, opponent, className) => {
+    const sure = p.hits && p.low * p.hits >= opponent.hp, likely = p.hits && !sure && p.high * p.hits >= opponent.hp, edge = p.triangle.state;
+    return '<section class="fc-side ' + className + '"><header>' + unitSpriteHtml(p.unit, 2) + '<div><b>' + escapeHtml(p.unit.name) + '</b><small>Lv ' + p.unit.level + ' ' + escapeHtml(stat(p.unit.type).label) + '</small></div></header>'
+      + '<p class="fc-weapon">' + itemIcon(p.unit.weapon) + '<span>' + escapeHtml(p.unit.weapon?.name || 'Unarmed') + '</span>' + (edge === 'neutral' ? '' : '<i class="tri ' + edge + '">' + (edge === 'advantage' ? '▲' : '▼') + '</i>') + '</p>'
+      + '<dl><dt>HP</dt><dd>' + p.hp + '<small>/' + p.maxHp + '</small></dd><dt>Damage</dt><dd>' + (p.hits ? damageText(p) + (p.hits > 1 ? ' <em>×' + p.hits + '</em>' : '') : '—') + '</dd><dt>Crit</dt><dd>' + (p.hits ? percent(p.crit) : '—') + '</dd></dl>'
+      + '<p class="fc-verdict">' + (sure ? 'Defeats the target' : likely ? 'Can defeat the target' : p.hits ? '' : 'Cannot counter') + '</p></section>';
+  };
+  const many = targeting.targets.length > 1;
+  forecastPanel.innerHTML = '<div class="fc-sides">' + side(attacker, defender, 'fc-blue') + side(defender, attacker, 'fc-red') + '</div><div class="fc-actions">'
+    + (many ? '<button type="button" class="small" data-action="forecast-next" title="Next target (Tab)">Next target</button>' : '')
+    + '<button type="button" class="small" data-action="step-back">Back</button><button type="button" class="gold" data-action="forecast-confirm">Attack</button></div>';
+  forecastPanel.hidden = false;
+  if (!tileInView(foe, 1)) centerBattlefield(foe);
+  forecastPanel.querySelector('.gold').focus({ preventScroll: true });
+  draw();
+  return true;
+}
+
+function confirmForecast() {
+  if (!forecastOpen() || !targeting?.foe || boardBusy()) return false;
+  const { unit, foe } = targeting;
+  closeForecast();
+  return attack(unit, foe);
+}
+
+function forecastNextTarget() {
+  if (targeting?.kind !== 'attack') return false;
+  const { targets, foe, unit } = targeting;
+  return openForecast(unit, targets[(targets.indexOf(foe) + 1) % targets.length]);
 }

@@ -1,10 +1,4 @@
-/* Shared gold, item commerce, and tavern recruitment.
- * Extracted in Phase 2, Step 9. Existing global action handlers and the
- * shared run/block state stay compatible with the current UI and saves.
- */
-
-globalThis.BLT.economy = globalThis.BLT.economy || {};
-globalThis.BLT.economy.moduleName = 'economy-commerce';
+/* Shared gold, shops, and tavern recruitment. */
 
 // Current shop or tavern visit; used by the UI and existing save guard.
 let shopUnit = null, shopSite = null;
@@ -36,30 +30,38 @@ function resaleValue(item) {
     : Math.floor(saleValue(item) * Number(cfg.game?.economy?.sellFraction ?? .5));
 }
 
-// List weapons from the current tier and potions available at or below that tier.
+// Shop price after card discounts. Rare goods cost a little extra.
+function shopPrice(item) {
+  const markup = isEquipment(item) || item.tier === 'special' ? Number(cfg.game?.economy?.relicMarkup ?? 1.25) : 1;
+  return Math.ceil(saleValue(item) * markup * (1 - Math.min(.9, runBonus('shopDiscount'))) / 5) * 5;
+}
+
+// Weapons of the current tier, unlocked consumables, and two rare finds that stay put for the block.
 function shopStock() {
-  let rank = weaponTierIndex(),
-    tier = weaponTierName(),
-    weapons = allItems().filter(item => isWeapon(item) && item.tier === tier),
-    potions = allItems().filter(item => potionItem(item) && itemTierRank(item) <= rank);
-  return [...weapons, ...potions];
+  const rank = weaponTierIndex(), tier = weaponTierName(), unlocked = allItems().filter(item => !item.victoryOnly && itemTierRank(item) <= rank);
+  if (!Array.isArray(blockState.relicStock)) {
+    const rare = unlocked.filter(item => isEquipment(item) || item.tier === 'special');
+    blockState.relicStock = shuffle(rare).slice(0, Number(cfg.game?.economy?.relicStock ?? 2)).map(item => item.id);
+  }
+  return [...blockState.relicStock.map(itemById).filter(Boolean), ...allItems().filter(item => isWeapon(item) && item.tier === tier),
+    ...unlocked.filter(item => itemType(item) === 'consumable')];
 }
 
 // Check stock, funds, and bag space before adding the purchase and charging the party.
 function buyShopItem(id) {
-  let item = shopStock().find(entry => entry.id === id), u = shopUnit;
+  const item = shopStock().find(entry => entry.id === id), u = shopUnit;
   if (!item || !u) return;
-  let cost = saleValue(item);
+  const cost = shopPrice(item);
   if (partyGold() < cost) {
-    log('The party needs ' + cost + ' gold for ' + item.name + '.');
+    log('The party needs ' + cost + ' gold for ' + escapeHtml(item.name) + '.');
     return;
   }
   if (!addToBag(u, item, shopSite?.name || 'shop')) return;
   setPartyGold(partyGold() - cost);
-  log('The party spends <b>' + cost + ' gold</b> on ' + item.name + '.');
+  blockState.relicStock = blockState.relicStock.filter(entry => entry !== id);
+  log('The party spends <b>' + cost + ' gold</b> on ' + escapeHtml(item.name) + '.');
   renderShopPanel();
   updateUI();
-  draw();
 }
 
 // Remove the selected bag item and credit its resale price to the party.
@@ -69,10 +71,9 @@ function sellShopItem(index) {
   let value = resaleValue(item);
   u.bag.splice(index, 1);
   setPartyGold(partyGold() + value);
-  log('<b>' + u.name + '</b> sells ' + weaponIcon(item) + ' ' + item.name + ' for <b>' + value + ' gold</b>.');
+  log('<b>' + escapeHtml(u.name) + '</b> sells ' + itemIcon(item) + ' ' + escapeHtml(item.name) + ' for <b>' + value + ' gold</b>.');
   renderShopPanel();
   updateUI();
-  draw();
 }
 
 // Count living blue units for recruitment limits, leaving out the temporary VIP.
@@ -82,7 +83,7 @@ function partyCount() {
 
 // Read the configured tavern price for eligibility checks and purchases.
 function tavernRecruitCost() {
-  return Number(cfg.game?.economy?.tavernRecruitCost ?? 500);
+  return Math.ceil(Number(cfg.game?.economy?.tavernRecruitCost ?? 500) * (1 - Math.min(.9, runBonus('recruitDiscount'))));
 }
 
 // Check the shared tavern limits without charging the party or drawing the shop panel.
@@ -115,7 +116,9 @@ function hireTavernRecruit(visitor, site) {
     levelCap = Math.min(Number(cfg.game.maxUnitLevel || 15), Math.max(1, currentBlockCycle())),
     name = pickRosterName('recruitNames', 'blue', 'Tavern Recruit'),
     recruit = makeBlue(type, name, site.x, site.y);
-  recruit.level = rint(1, levelCap);
+  recruit.level = Math.max(rint(1, levelCap), Math.min(levelCap, averagePartyLevel() - 1));
+  recruit.weapon = clone(recruitWeapon(recruit));
+  resetBlockBonuses(recruit);
   recruit.hp = unitMaxHp(recruit);
   const landing = tavernRecruitLanding(site, recruit);
   if (!landing) {
@@ -130,6 +133,18 @@ function hireTavernRecruit(visitor, site) {
   log('<b>' + escapeHtml(recruit.name) + '</b> joins as a Level ' + recruit.level + ' ' + stat(recruit.type).label
     + ' for <b>' + cost + ' gold</b>.');
   return true;
+}
+
+function averagePartyLevel() {
+  const party = alive('blue').filter(u => !isIllusion(u));
+  return Math.round(party.reduce((sum, u) => sum + u.level, 0) / Math.max(1, party.length));
+}
+
+// Recruits arrive one tier behind the front so they are useful at once.
+function recruitWeapon(u) {
+  const tiers = cfg.game?.weaponTierProgression?.tiers || ['stone'], tier = tiers[Math.max(0, weaponTierIndex() - 1)];
+  const choices = allItems().filter(item => isWeapon(item) && item.tier === tier && weaponCanEquip(u, item));
+  return choices.length ? pick(choices) : baseWeapon(u.type);
 }
 
 // Refresh the open tavern after a successful manual hire.

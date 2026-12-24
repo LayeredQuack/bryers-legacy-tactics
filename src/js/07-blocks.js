@@ -1,17 +1,7 @@
-/* Campaign, block, objective, and victory subsystem.
- * Extracted in Phase 2, Step 7.
- */
-
-globalThis.BLT.blocks = globalThis.BLT.blocks || {};
-globalThis.BLT.blocks.moduleName = 'campaign-blocks-victory';
+/* Campaign blocks: scheduling, deployment, victory, and defeat. */
 
 // Session-only token: a locked board might be either a victory or a defeat.
 let blockClearStatus = null;
-
-// Check whether the active rule set is Navigation, including a Gauntlet trial using it.
-function isNavigationBlock() {
-  return activeBlock().id === 'navigation';
-}
 
 // Check whether the active rule set uses Strategy's reinforcement waves.
 function isStrategyBlock() {
@@ -33,21 +23,21 @@ function isGauntletBlock() {
   return currentBlock().id === 'gauntlet';
 }
 
+// Start every block, loaded save, and new game from the same set of fields.
+function freshBlockState(baseId = 'structure') {
+  return {
+    baseId, waves: 0, turns: 0, ransDeployed: false, vipId: null, strongholdCaptured: false, kingWeakened: false, defeatedKings: [],
+    recruited: false, omen: null, bonusMet: false, banners: [], lit: [], storm: [], crates: 0, struck: 0, enraged: 0, relicStock: null
+  };
+}
+
 // Reset per-block progress and choose the underlying trial type when entering the Gauntlet.
 function configureBlockState() {
-  let base = currentBlock();
-  blockState = {
-    baseId: base.id,
-    waves: 0,
-    turns: 0,
-    ransDeployed: false,
-    vipId: null,
-    strongholdCaptured: false,
-    defeatedKings: []
-  };
+  const base = currentBlock();
+  blockState = freshBlockState(base.id);
   if (base.id === 'gauntlet') {
-    let choices = blockList().filter(b => b.id !== 'gauntlet');
-    blockState.baseId = pick(choices).id;
+    const choices = blockList().filter(b => b.id !== 'gauntlet');
+    if (choices.length) blockState.baseId = pick(choices).id;
   }
 }
 
@@ -78,6 +68,7 @@ function createVip() {
   if (generation !== null) vip.bryersGeneration = generation;
   vip.level = livingBryers?.level ?? 1;
   vip.isVip = true;
+  resetBlockBonuses(vip);
   vip.hp = unitMaxHp(vip);
   blockState.vipId = vip.id;
   units.push(vip);
@@ -95,28 +86,17 @@ function recruitRescuedVip() {
   return vip;
 }
 
-// Keep both new campaigns and older saved objectives in sync with the active VIP's name.
+// Name the real VIP in the objective text.
 function blockObjective(fallback = 'Defeat the enemy.') {
-  const objective = currentBlock().objective;
-  const vip = isShieldBlock() && vipUnit();
-  if (!vip) return objective || fallback;
-  if (isGauntletBlock()) return (objective || fallback) + ' Keep ' + vip.name + ', the VIP, alive.';
-  if (objective && /\bBryers\b/i.test(objective)) return objective.replace(/\bBryers\b/gi, () => vip.name);
-  return (objective || 'Defeat all enemies.') + ' Keep ' + vip.name + ', the VIP, alive.';
+  const objective = currentBlock().objective || fallback, vip = isShieldBlock() && vipUnit();
+  if (!vip) return objective;
+  if (/\bBryers\b/i.test(objective)) return objective.replace(/\bBryers\b/gi, () => vip.name);
+  return objective + ' Keep ' + vip.name + ', the VIP, alive.';
 }
 
 // Find the tracked VIP even if the unit has fallen.
 function vipUnit() {
   return blockState.vipId ? units.find(u => u.id === blockState.vipId) : null;
-}
-
-// Record the first capture when a unit steps onto the stronghold.
-function captureStronghold(unit) {
-  let site = siteAt(unit.x, unit.y);
-  if (site?.kind === 'stronghold' && !blockState.strongholdCaptured) {
-    blockState.strongholdCaptured = true;
-    log('<b>' + unit.name + '</b> captures the Crimson Stronghold!');
-  }
 }
 
 // Read the configured sequence of campaign blocks.
@@ -193,12 +173,6 @@ function currentTheme() {
     || (Object.hasOwn(defaults, fallbackKey) ? defaults[fallbackKey] : null) || themes?.field || defaults.field;
 }
 
-// Look up a color in the current theme or use the caller's fallback.
-function themeColor(key, fallback) {
-  let colors = currentTheme().colors || {};
-  return colors[key] || fallback;
-}
-
 // Convert enemy base level into a zero-based difficulty tier.
 function difficultyTier() {
   return Math.max(0, enemyBaseLevel() - 1);
@@ -206,34 +180,17 @@ function difficultyTier() {
 
 // Read enemy difficulty and scaling settings or use built-in defaults.
 function enemyDifficulty() {
-  return cfg.game.enemyDifficulty || {
-    levelsPerTier: 8,
-    baseEnemyCount: 7,
-    extraEnemiesPerTier: 1,
-    maxEnemyCount: 8,
-    hpScalePerTier: .18,
-    damageBonusPerTier: 1,
-    kingDamageBonus: 0
-  };
+  return cfg.game.enemyDifficulty || DEFAULT_CONFIG.game.enemyDifficulty;
 }
 
-// Reset turn state, build the map, deploy both sides, and recover survivors between blocks.
+// Build the map, deploy both sides, and recover survivors between blocks.
 function startLevel(first = false) {
   blockClearStatus = null;
   cancelDeveloperAutoTimer();
-  if (characterDialog.open) characterDialog.close();
-  if (ransArrivalDialog.open) ransArrivalDialog.close();
-  combatEffects = [];
-  selected = null;
-  reachable = [];
-  moveOrigin = null;
-  healingMode = false;
-  teleportMode = false;
-  mirrorstepMode = false;
-  grapnelMode = false;
-  chainLightningMode = false;
-  closeActionMenu();
-  closeTradePanel();
+  closeStoryScreens();
+  clearBoardEffects();
+  pendingBlasts = [];
+  clearSelection();
   playerPhase = true;
   locked = false;
   currentKing = null;
@@ -242,29 +199,21 @@ function startLevel(first = false) {
   generateMapLayout();
   applyBlockMapFeatures();
   prepareSettlementLoot();
-  let blues = alive('blue').filter(u => !u.isVip);
-  const starts = deploymentPoints('blue');
-  // Move surviving regular blue units to spawn tiles and apply any between-block recovery.
+  const blues = alive('blue').filter(u => !u.isVip), starts = deploymentPoints('blue');
+  const recovery = Number(cfg.game.betweenBlockHeal ?? .5);
   blues.forEach((u, i) => {
-    let p = starts[i] || [0, 0];
-    u.x = p[0];
-    u.y = p[1];
-    u.hasMoved = false;
-    u.hasPerformedAction = false;
-    u.hasPerformedBonusAction = false;
-    if (!first)
-      u.hp = Math.min(unitMaxHp(u), u.hp + Math.ceil(unitMaxHp(u) * .5));
+    [u.x, u.y] = starts[i] || [0, 0];
+    resetBlockBonuses(u);
+    if (!first) u.hp = Math.min(unitMaxHp(u), u.hp + Math.ceil(unitMaxHp(u) * recovery));
   });
-  if (isShieldBlock())
-    createVip();
+  if (isShieldBlock()) createVip();
   spawnEnemies();
-  healUnitsOnSettlements('blue');
-  let b = currentBlock();
-  log('<b>Block ' + blockNumber() + ': ' + escapeHtml(b.name) + '</b> — ' + escapeHtml(blockObjective()));
+  setupBlockRules();
+  log('<b>Block ' + blockNumber() + ': ' + escapeHtml(currentBlock().name) + '.</b> ' + escapeHtml(blockObjective()));
   showBlockStart();
   updateUI();
   draw();
-  if (blues.length) centerBattlefield(blues[0]);
+  if (blues.length) centerBattlefield(blues[0], false);
 }
 
 // Match the deployment clearing reserved by the map generator.
@@ -339,7 +288,7 @@ function spawnStrategyWave() {
   const fallback = W === 15 ? [{ x: 13, y: 2 }, { x: 13, y: 8 }] : [anchors.northBase, anchors.southBase];
   const bases = forts.length ? forts : fallback;
   const types = Object.keys(cfg.units).filter(t => t !== 'healer');
-  const wave = ++blockState.waves, count = wave === 1 ? 8 : 3 + wave;
+  const wave = ++blockState.waves, count = (wave === 1 ? 6 : 3 + wave) + difficultyTier();
   for (let i = 0; i < count; i++) {
     const anchor = wave === 1 && i >= 5 ? anchors.patrol : bases[i % bases.length];
     spawnEnemyAt(types[(i + wave) % types.length], enemyPodTile(anchor, true));
@@ -351,7 +300,9 @@ function spawnStrategyWave() {
 // Create non-King troops. Old configurations with lower totals still respect the new floor.
 function buildEnemyForce(kingCount) {
   if (activeBlock().id === 'tactics') {
-    return ['warrior', 'heavyInfantry', 'knight', 'archer', 'healer', 'warrior', 'heavyInfantry', 'knight', 'archer'];
+    const drilled = ['warrior', 'heavyInfantry', 'knight', 'archer', 'healer', 'warrior', 'heavyInfantry', 'knight', 'archer'];
+    const extra = difficultyTier() * Number(enemyDifficulty().extraEnemiesPerTier ?? 2);
+    return [...drilled, ...Array.from({ length: Math.min(8, extra) }, (_, i) => drilled[i])];
   }
   const types = Object.keys(cfg.units).filter(t => t !== 'healer');
   const d = enemyDifficulty(), h = cfg.game.enemyHealers || {};
@@ -359,8 +310,8 @@ function buildEnemyForce(kingCount) {
   const whole = (value, fallback) => Number.isFinite(Number(value)) && value != null
     ? Math.floor(Number(value)) : fallback;
   const base = Math.max(floor, whole(d.baseEnemyCount, 7));
-  const cap = clamp(whole(d.maxEnemyCount, 8), floor, 30);
-  const extra = Math.max(0, whole(d.extraEnemiesPerTier, 1));
+  const cap = clamp(whole(d.maxEnemyCount, 16), floor, 30);
+  const extra = Math.max(0, whole(d.extraEnemiesPerTier, 2));
   const count = Math.min(cap, base + difficultyTier() * extra);
   const lowHealers = clamp(whole(h.minPerLevel, 0), 0, count);
   const highHealers = clamp(whole(h.maxPerLevel, 2), lowHealers, count);
@@ -382,20 +333,21 @@ function spawnEnemies() {
   const king = spawnKing(enemyPodTile(anchors.king), boost);
   const garrison = mapSites().filter(s => s.kind === 'fortress')
     .sort((a, b) => distance(a, anchors.northBase) - distance(b, anchors.northBase))[0] || anchors.northBase;
-  const deploy = (count, point, atBase = false) => {
+  const deploy = (count, point, post, atBase = false) => {
     for (let i = 0; i < count && troops.length; i++) {
-      spawnEnemyAt(troops.shift(), enemyPodTile(point, atBase));
+      const unit = spawnEnemyAt(troops.shift(), enemyPodTile(point, atBase));
+      if (unit && post) unit.post = post;
     }
   };
-  deploy(2, king || anchors.king);
-  deploy(Math.min(rint(2, 3), troops.length - 1), garrison, true);
+  // Guards stay with the King and the garrison holds the base until the fight reaches them.
+  deploy(2 + Math.min(2, difficultyTier()), king || anchors.king, 'guard');
+  deploy(Math.max(0, Math.min(rint(2, 3) + Math.min(2, difficultyTier()), troops.length - 1)), garrison, 'garrison', true);
   if (gauntlet) {
     spawnKing(enemyPodTile(anchors.southBase), boost);
     spawnKing(enemyPodTile(anchors.reserve), boost);
   }
-  deploy(Math.min(3, troops.length), anchors.patrol);
-  deploy(troops.length, anchors.reserve);
-  log('Enemy force: <b>' + alive('red').length + '</b> across the royal guard, base, and forward positions.');
+  deploy(Math.min(3 + Math.min(2, difficultyTier()), troops.length), anchors.patrol);
+  deploy(troops.length, anchors.reserve, 'garrison');
 }
 
 // Draw a defeat quote from configured messages or instructor dialogue.
@@ -406,98 +358,91 @@ function randomDefeatMessage() {
   return String(pick(messages) || 'The enemy has fallen.');
 }
 
-// Lock the board once, increment the cleared count, and schedule the victory banner.
-function finishBlock(k = null, revealDelay = 250) {
+// Lock the board once, then show the victory screens after the last fight has played out.
+function finishBlock() {
   if (locked) return;
   locked = true;
   cancelDeveloperAutoTimer();
   run.cleared++;
-  for (let king of blockState.defeatedKings || [])
-    log('<b>King ' + escapeHtml(king.name) + ':</b> ' + escapeHtml(king.message));
-  // Wait briefly so the final hit can animate before the victory banner appears.
+  finishBonusGoal();
   const result = blockClearStatus = { block: blockState, ready: false };
-  setTimeout(() => {
-    if (blockClearStatus === result && blockState === result.block && locked) showLevelClear(k);
-  }, revealDelay);
+  presentationIdle().then(() => sleep(350)).then(() => {
+    if (blockClearStatus === result && blockState === result.block && locked) showLevelClear();
+  });
 }
 
 // Apply the scheduled block's win condition for Kings, waves, VIP survival, or capture.
-function checkBlockVictory(revealDelay = 250) {
+function checkBlockVictory() {
+  if (locked || !mapLayout) return;
   let block = activeBlock(),
     current = currentBlock(),
     kings = alive('red').filter(u => u.isKing);
   if (current.id === 'gauntlet') {
     if (!kings.length)
-      finishBlock(null, revealDelay);
+      finishBlock();
     return;
   }
   if (block.id === 'strategy') {
     if (blockState.waves >= Number(block.waves || 3) && !alive('red').length)
-      finishBlock(null, revealDelay);
+      finishBlock();
     return;
   }
   if (block.id === 'shield') {
     if (!alive('red').length && vipUnit() && !vipUnit().dead)
-      finishBlock(null, revealDelay);
+      finishBlock();
     return;
   }
   if (block.id === 'blade') {
     if (blockState.strongholdCaptured && !alive('red').length)
-      finishBlock(null, revealDelay);
+      finishBlock();
     return;
   }
   if (!kings.length)
-    finishBlock(null, revealDelay);
+    finishBlock();
 }
 
-// Record the fallen King's quote once and recheck the win condition.
-function kingDefeated(k, checkVictory = true) {
-  if (k) {
-    if (!Array.isArray(blockState.defeatedKings))
-      blockState.defeatedKings = [];
-    if (!blockState.defeatedKings.some(king => king.id === k.id))
-      blockState.defeatedKings.push({ id: k.id, name: k.name || 'King', message: randomDefeatMessage() });
-  }
-  if (checkVictory) checkBlockVictory();
+// Record the fallen King's quote once for the victory screen.
+function kingDefeated(king) {
+  blockState.defeatedKings ||= [];
+  if (blockState.defeatedKings.some(entry => entry.id === king.id)) return;
+  const message = randomDefeatMessage();
+  blockState.defeatedKings.push({ id: king.id, name: king.name || 'King', portrait: portraitIndex(king), message });
+  lastWords.push({ speaker: { ...king }, text: message });
+  enrageKings();
 }
 
-// Render one King's name and defeat dialogue as escaped HTML.
-function kingQuote(k) {
-  if (!k) return '';
-  let name = escapeHtml(k.name || 'King'),
-    message = escapeHtml(k.message || k.defeatMessage || 'The enemy has fallen.');
-  return '<p class="kingQuote"><span>King ' + name + ':</span> &ldquo;' + message + '&rdquo;</p>';
+// Name the block that follows this one.
+function nextBlock() {
+  const list = blockList();
+  return list.length ? list[level % list.length] : currentBlock();
 }
 
-// Render the collected defeat quotes for the current block.
-function kingQuotes() {
-  return (blockState.defeatedKings || []).map(kingQuote).join('');
-}
-
-// Read the display name of the next scheduled block.
-function nextThemeLabel() {
-  let next = level + 1,
-    list = blockList(),
-    block = list.length ? list[(next - 1) % list.length] : null;
-  return block?.name || 'Unknown';
-}
-
-// Open the victory screen and deal its rewards only once for this completed block.
-function showLevelClear(k) {
+// Settle the block's rewards once and open the victory screens.
+function showLevelClear() {
   const result = blockClearStatus;
   if (!locked || result?.block !== blockState || result.ready) return;
   result.rescuedName = recruitRescuedVip()?.name;
   result.illusionLoot = resolveBlockIllusions();
   if (isIllusion(inspected)) inspected = null;
-  draw();
-  result.quotes = kingQuotes() || (k ? kingQuote({ name: k.name, message: randomDefeatMessage() }) : '');
-  result.rewards = rollVictoryRewards();
-  result.selected = null;
+  result.gold = blockGoldRewards();
+  setPartyGold(partyGold() + result.gold.reduce((sum, entry) => sum + entry.amount, 0));
+  result.cards = { hand: dealCards(omenReward('rarity', 'common')), picksLeft: omenReward('cardPicks', 1), rerolls: 0, taken: [] };
+  result.items = { rewards: rollVictoryRewards(omenReward('itemOptions', 3)), picksLeft: omenReward('itemPicks', 1), selected: null, recipient: null };
+  result.step = 'report';
   result.resolved = false;
   result.ready = true;
-  renderVictoryScreen();
-  focusBlockScreen('victoryTitle');
+  draw();
+  renderVictoryScreen(true);
   scheduleDeveloperAutoPlay();
+}
+
+// Itemize gold so the report can explain it.
+function blockGoldRewards() {
+  const list = [{ label: 'Block cleared', amount: 100 * enemyBaseLevel() }];
+  if (blockState.bonusMet) list.push({ label: 'Bonus goal', amount: bonusGold() });
+  if (omenReward('gold')) list.push({ label: 'Omen: ' + currentOmen().name, amount: omenReward('gold') });
+  if (runBonus('goldPerBlock')) list.push({ label: 'Royal Stipend', amount: runBonus('goldPerBlock') });
+  return list;
 }
 
 // Advance only after the current victory's reward decision is resolved.
@@ -505,26 +450,21 @@ function nextLevel() {
   if (!locked || blockClearStatus?.block !== blockState || !blockClearStatus.ready || !blockClearStatus.resolved) return false;
   level++;
   units = units.filter(u => u.team === 'blue' && !u.isVip && !isIllusion(u));
+  dismissVictory();
   startLevel(false);
   return true;
 }
 
-// Route the legacy campaign-clear entry point through the same win and reward flow.
-function showCampaignClear(k) {
-  finishBlock(k);
-}
-
 // End the run if the protected VIP falls or no blue units remain alive.
 function checkRunEnd() {
-  let vip = vipUnit();
-  if (vip?.isVip && vip.dead) {
-    locked = true;
-    log('<b>' + escapeHtml(vip.name) + ' has fallen. The Way of the Shield is lost.</b>');
-    showScoreScreen();
-    return;
-  }
-  if (!alive('blue').some(u => !isIllusion(u)))
-    showScoreScreen();
+  if (locked || !mapLayout) return;
+  const vip = vipUnit(), vipLost = vip?.isVip && vip.dead;
+  if (!vipLost && alive('blue').some(u => !isIllusion(u))) return;
+  locked = true;
+  cancelDeveloperAutoTimer();
+  log('<b>' + (vipLost ? escapeHtml(vip.name) + ' has fallen.' : 'The whole company has fallen.') + ' The run is over.</b>');
+  const ended = blockState;
+  presentationIdle().then(() => sleep(350)).then(() => { if (blockState === ended && locked) showScoreScreen(); });
 }
 
 // Use the same within-round block numbering as the Developer Tools selector.
@@ -532,28 +472,6 @@ function deathBlockLabel(savedLevel) {
   const n = Number(savedLevel);
   return Number.isSafeInteger(n) && n > 0
     ? 'Block ' + blockPositionInRound(n) + ' - Round ' + currentBlockCycle(n) : '\u2014';
-}
-
-// Lock the run and show the score, fallen roster, and restart button.
-function showScoreScreen() {
-  locked = true;
-  blockClearStatus = null;
-  dismissBlockStart();
-  setDeveloperAutoPlay(false);
-  const vip = vipUnit();
-  const exp = unit => Number(unit.exp) || 0;
-  const fallen = units.filter(u => u.team === 'blue' && u.dead && !isIllusion(u)).sort((a, b) => exp(b) - exp(a));
-  let rows = fallen.map(u => '<tr><td>' + escapeHtml(u.name) + '</td><td>' + u.kills + '</td><td>' + exp(u)
-    + '</td><td>' + u.damageDealt + '</td><td>' + deathBlockLabel(u.deathLevel) + '</td></tr>').join('')
-    || '<tr><td colspan="5">No permanent losses recorded.</td></tr>';
-  document.getElementById('bannerBody').innerHTML = '<section class="defeat-screen" aria-labelledby="defeatTitle"><h2 id="defeatTitle">Game Over</h2><p>'
-    + (vip?.isVip && vip.dead ? escapeHtml(vip.name) + ' has fallen.' : 'All Azure units have fallen.') + ' Score: <b>'
-    + score() + '</b> · Levels cleared: ' + run.cleared + ' · Total kills: ' + run.kills + ' · Damage dealt: '
-    + run.damage
-    + '.</p><div class="defeat-roster" role="region" aria-label="Fallen units, highest EXP first" tabindex="0">'
-    + '<table class="scoreTable"><thead><tr><th>Fallen character</th><th>Kills</th><th aria-sort="descending">EXP</th><th>Damage</th><th>Level Lost</th></tr></thead><tbody>'
-    + rows + '</tbody></table></div><button type="button" data-action="campaign-restart">Begin New Run</button></section>';
-  document.getElementById('banner').classList.add('show');
 }
 
 // Total points from cleared blocks, kills, damage, and surviving unit levels.

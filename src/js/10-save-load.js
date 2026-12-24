@@ -1,10 +1,7 @@
 /* Campaign checkpoints: write portable JSON files and recover legacy browser saves. */
 
-globalThis.BLT.saveLoad = globalThis.BLT.saveLoad || {};
-globalThis.BLT.saveLoad.moduleName = 'save-load';
-
 const SAVE_GAME_STORAGE_KEY = 'azureTacticsCampaignSaveV1';
-const SAVE_GAME_VERSION = 6;
+const SAVE_GAME_VERSION = 7;
 const SAVE_FILE_MAX_BYTES = 5 * 1024 * 1024;
 let saveFileBusy = false;
 
@@ -20,21 +17,23 @@ function safeSavedUnit(unit, config = cfg) {
   delete copy.acted;
   copy.dead = !!copy.dead;
   copy.exp = unitExperience(copy);
+  for (const key of ['movedTiles', 'inspired', 'momentum', 'blockDamage', 'healingDone', 'kills', 'damageDealt']) copy[key] = Math.max(0, Number(copy[key]) || 0);
+  if (!isSaveRecord(copy.blockStats)) copy.blockStats = freshBlockStats(copy);
   return copy;
 }
 
 // Prevent saves without a live battlefield or halfway through a turn action.
 function canSaveCampaign() {
   if (!mapLayout || locked) {
-    log('Start or continue an active campaign before saving.');
+    notify('Start or continue an active campaign before saving.');
     return false;
   }
   if (!playerPhase) {
-    log('You can save during the Player Phase only.');
+    notify('You can save during the Player Phase only.');
     return false;
   }
-  if (moveOrigin || actionUnit || tradeUnit || shopUnit || (selected && (healingMode || teleportMode || mirrorstepMode || grapnelMode || chainLightningMode))) {
-    log('Finish, cancel, or close the current action before saving.');
+  if (moveOrigin || actionUnit || tradeUnit || shopUnit || targeting || boardBusy()) {
+    notify('Finish, cancel, or close the current action before saving.');
     return false;
   }
   return true;
@@ -73,7 +72,7 @@ function downloadCampaignBlob(blob, name) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
-  log('<b>Save download requested.</b> Check your browser’s downloads or save dialog.');
+  notify('<b>Save download requested.</b> Check your browser’s downloads or save dialog.');
 }
 
 // Open a native Save As picker from the click, or use the ordinary browser download path.
@@ -86,7 +85,7 @@ async function saveCampaignFile(downloadOnly = false) {
     const text = JSON.stringify(save, null, 2) + '\n';
     const blob = new Blob([text], { type: 'application/json' });
     if (blob.size > SAVE_FILE_MAX_BYTES) {
-      log('<b>Save failed.</b> The campaign is larger than the 5 MiB save-file limit.');
+      notify('<b>Save failed.</b> The campaign is larger than the 5 MiB save-file limit.');
       return false;
     }
     // Reject a snapshot that this same build would be unable to load.
@@ -105,7 +104,7 @@ async function saveCampaignFile(downloadOnly = false) {
     writer = await handle.createWritable();
     await writer.write(blob);
     await writer.close();
-    log('<b>Game saved.</b> Block ' + save.level + ' saved to ' + escapeHtml(handle.name || filename) + '.');
+    notify('<b>Game saved.</b> Block ' + save.level + ' saved to ' + escapeHtml(handle.name || filename) + '.');
     return true;
   } catch (error) {
     if (writer) {
@@ -115,7 +114,7 @@ async function saveCampaignFile(downloadOnly = false) {
     const message = error instanceof CampaignSaveError ? escapeHtml(error.message) : downloadOnly
       ? 'The browser could not start the download.'
       : 'The file could not be written. Try another location or use Download Save Copy.';
-    log('<b>Save failed.</b> ' + message);
+    notify('<b>Save failed.</b> ' + message);
     return false;
   } finally {
     saveFileBusy = false;
@@ -193,12 +192,8 @@ function prepareCampaignSave(text) {
     'This is not a supported Bryer’s Legacy Tactics save.');
   const config = save.cfg;
   checkSavedConfig(config);
-  // Existing saves keep their custom catalog, with missing items from recent releases added.
-  for (const id of ['grapnel-bracer', 'kings-crown', 'bulwark-vambraces', 'bracelet-of-chain-lightning']) {
-    if (!config.specialItems.some(item => item.id === id)) {
-      config.specialItems.push(clone(DEFAULT_CONFIG.specialItems.find(item => item.id === id)));
-    }
-  }
+  // Older saves keep their custom catalog and gain the items and rules added since.
+  if (save.version < 7) upgradeConfig(config, true);
   const startingLevel = Number(config.game.startingLevel ?? 1);
   requireSaveData(Number.isSafeInteger(startingLevel) && startingLevel > 0, 'The save has an invalid starting block.');
   // An explicit checkpoint can be earlier than the configured starting block (developer test).
@@ -258,11 +253,10 @@ function prepareCampaignSave(text) {
       || (Number.isInteger(ring.bloodlustKills) && ring.bloodlustKills >= 0))),
     'The saved Ring of Bloodlust is duplicated or invalid.');
   totals.bloodlustClaimed = totals.bloodlustClaimed === true || ringHolders.length === 1;
-  const block = {
-    baseId: currentId, waves: 0, turns: 0, vipId: null, strongholdCaptured: false,
-    defeatedKings: [], ...save.blockState
-  };
-  if (!Array.isArray(block.defeatedKings)) block.defeatedKings = [];
+  totals.cards = Array.isArray(totals.cards) ? totals.cards.filter(id => typeof id === 'string') : [];
+  const block = { ...freshBlockState(currentId), ...save.blockState };
+  for (const key of ['defeatedKings', 'banners', 'lit', 'storm']) if (!Array.isArray(block[key])) block[key] = [];
+  block.storm = block.storm.filter(mark => Array.isArray(mark) && mark.length === 2 && mark.every(Number.isInteger));
   block.recruited = !!block.recruited;
   block.ransDeployed = block.ransDeployed === true;
   requireSaveData([totals.kills, totals.damage, totals.cleared, totals.gold, block.waves, block.turns]
@@ -300,28 +294,16 @@ function restoreCampaignSave(save, source) {
   currentKing = units.find(unit => unit.team === 'red' && unit.isKing && !unit.dead) || null;
   playerPhase = true;
   locked = false;
-  selected = null;
-  inspected = null;
-  reachable = [];
   nextUnitCursor = -1;
-  actionUnit = null;
-  tradeUnit = null;
-  tradeUsed = false;
+  inspected = null;
+  pendingBlasts = [];
+  clearBoardEffects();
+  clearSelection();
   shopUnit = null;
   shopSite = null;
-  moveOrigin = null;
-  healingMode = false;
-  teleportMode = false;
-  mirrorstepMode = false;
-  grapnelMode = false;
-  chainLightningMode = false;
-  combatEffects = [];
-  hideUnitActions();
-  hideTradePanel();
   hideShopPanel();
   blockClearStatus = null;
-  dismissBlockStart();
-  document.getElementById('banner').classList.remove('show');
+  closeStoryScreens();
   updateUI();
   draw();
   const first = alive('blue')[0];
@@ -330,12 +312,8 @@ function restoreCampaignSave(save, source) {
 
 // Defer loading until startup or the active enemy turn has finished.
 function canLoadCampaign() {
-  if (!mapLayout) {
-    log('Wait for the campaign to finish loading.');
-    return false;
-  }
-  if (!playerPhase && !locked) {
-    log('Wait for the Enemy Phase to finish before loading a save.');
+  if (!playerPhase && !locked || boardBusy()) {
+    notify('Wait for the current action to finish before loading a save.');
     return false;
   }
   return true;
@@ -347,15 +325,15 @@ function loadCampaignText(text, source, label) {
   try {
     save = prepareCampaignSave(text);
   } catch (error) {
-    log('<b>Load failed.</b> ' + escapeHtml(error.message));
+    notify('<b>Load failed.</b> ' + escapeHtml(error.message));
     return false;
   }
-  if (!canLoadCampaign() || ((!locked || blockStartPending() || currentVictoryScreen())
+  if (!canLoadCampaign() || (mapLayout && !titleScreenOpen() && (!locked || blockStartPending() || currentVictoryScreen())
     && !globalThis.confirm('Replace the current campaign with this save?'))) {
     return false;
   }
   restoreCampaignSave(save, source);
-  log('<b>Game loaded.</b> Resumed Block ' + blockNumber() + ' from ' + escapeHtml(label) + '.');
+  notify('<b>Game loaded.</b> Resumed Block ' + blockNumber() + ' from ' + escapeHtml(label) + '.');
   return true;
 }
 
@@ -372,7 +350,7 @@ async function loadCampaignFile(event) {
   input.value = '';
   if (!file || saveFileBusy || !canLoadCampaign()) return false;
   if (file.size > SAVE_FILE_MAX_BYTES) {
-    log('<b>Load failed.</b> The file exceeds the 5 MiB save-file limit.');
+    notify('<b>Load failed.</b> The file exceeds the 5 MiB save-file limit.');
     return false;
   }
   saveFileBusy = true;
@@ -381,7 +359,7 @@ async function loadCampaignFile(event) {
     try {
       text = await file.text();
     } catch {
-      log('<b>Load failed.</b> The selected file could not be read.');
+      notify('<b>Load failed.</b> The selected file could not be read.');
       return false;
     }
     return loadCampaignText(text, 'saved game file', file.name);
@@ -397,11 +375,11 @@ function loadBrowserCampaignSave() {
   try {
     raw = localStorage.getItem(SAVE_GAME_STORAGE_KEY);
   } catch {
-    log('<b>Load failed.</b> Browser storage is unavailable.');
+    notify('<b>Load failed.</b> Browser storage is unavailable.');
     return false;
   }
   if (!raw) {
-    log('No legacy save was found in this browser for this game address.');
+    notify('No legacy save was found in this browser for this game address.');
     return false;
   }
   return loadCampaignText(raw, 'browser save', 'browser storage');

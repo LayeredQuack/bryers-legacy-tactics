@@ -4,3 +4,4 @@ zup.sh
 unzup.sh
 zup.ps1
 unzup.sh
+__pycache__/

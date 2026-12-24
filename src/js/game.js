@@ -1,6 +1,5 @@
-'use strict';
+/* Shared state, run setup, and the player's unit actions. */
 
-// Shared campaign and UI state read by the modules in this classic script bundle.
 let cfg = structuredClone(DEFAULT_CONFIG),
   units = [],
   selected = null,
@@ -12,38 +11,24 @@ let cfg = structuredClone(DEFAULT_CONFIG),
   visited = new Set(),
   destroyedSites = new Set(),
   currentKing = null,
-  run = { kills: 0, damage: 0, cleared: 0, gold: startingGold(), bloodlustClaimed: false },
+  run = freshRun(),
   instructorPool = [],
-  configSource = 'embedded roster',
+  configSource = 'built-in configuration',
   nextUnitCursor = -1,
   actionUnit = null,
   tradeUnit = null,
   tradeUsed = false,
   moveOrigin = null,
-  healingMode = false,
-  teleportMode = false,
-  mirrorstepMode = false,
-  grapnelMode = false,
-  chainLightningMode = false,
-  combatEffects = [],
-  effectsFrame = 0,
+  // The pending choice of a target: { kind, unit, targets, foe }. Null when nothing is being aimed.
+  targeting = null,
   settlementLoot = {},
   mapLayout = null,
-  blockState = {
-    baseId: 'structure',
-    waves: 0,
-    turns: 0,
-    ransDeployed: false,
-    vipId: null,
-    strongholdCaptured: false,
-    defeatedKings: []
-  };
-// Read the scenario's water-passability flag; tile traversal is handled by the map module.
-function isWaterPassable() {
-  return !!activeBlock().waterPassable;
+  blockState = freshBlockState();
+
+function freshRun() {
+  return { kills: 0, damage: 0, cleared: 0, gold: startingGold(), bloodlustClaimed: false, cards: [] };
 }
 
-// Build the cache key for one settlement's reward on this level.
 function settlementLootKey(s) {
   return level + ':' + s.id;
 }
@@ -51,56 +36,68 @@ function settlementLootKey(s) {
 // Reset campaign state and start at the configured level or an explicit developer test block.
 function newGame({ startingLevel = cfg.game.startingLevel, autoPlay = false } = {}) {
   setDeveloperAutoPlay(false);
-  combatEffects = [];
   mapLayout = null;
   units = [];
   visited = new Set();
   destroyedSites = new Set();
   settlementLoot = {};
-  run = { kills: 0, damage: 0, cleared: 0, gold: startingGold(), bloodlustClaimed: false };
+  unitFacing.clear();
+  run = freshRun();
   level = startingLevel;
   locked = false;
   instructorPool = [];
-  selected = null;
   inspected = null;
   nextUnitCursor = -1;
-  healingMode = false;
-  moveOrigin = null;
-  closeActionMenu();
-  closeTradePanel();
   shopUnit = null;
   shopSite = null;
   hideShopPanel();
+  clearLog();
   createRoster();
   startLevel(true);
   if (autoPlay) setDeveloperAutoPlay(true);
 }
 
-// Return a shuffled copy using a Fisher–Yates pass, leaving the input list untouched.
-function shuffle(list) {
-  let copy = [...list];
-  for (let i = copy.length - 1; i > 0; i--) {
-    let j = rint(0, i);
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
+// ---- Battle log ----
+
+const LOG_LIMIT = 300;
 
 // Prepend an HTML message to the battle log so the newest entry appears first.
-function log(s) {
-  let d = document.getElementById('log');
-  d.innerHTML = '<div class="logline">' + s + '</div>' + d.innerHTML;
+function log(html) {
+  if (simulating) return;
+  const line = document.createElement('div'), host = document.getElementById('log');
+  line.className = 'logline';
+  line.innerHTML = html;
+  host.prepend(line);
+  while (host.childElementCount > LOG_LIMIT) host.lastElementChild.remove();
+  document.getElementById('ticker').innerHTML = html;
 }
 
-// List living teammates one orthogonal step from the unit.
+function clearLog() {
+  if (simulating) return;
+  document.getElementById('log').replaceChildren();
+}
+
+// Log something the player asked for and must not miss, such as a failed save.
+let noticeTimer = null;
+function notify(html) {
+  log(html);
+  if (simulating) return;
+  const notice = document.getElementById('notice');
+  notice.innerHTML = html;
+  notice.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { notice.hidden = true; }, 4200);
+}
+
+// ---- Who can act ----
+
 function adjacentFriends(u) {
   return alive(u.team).filter(v => v !== u && distance(u, v) === 1);
 }
 
-// Check whether the unit stands on an intact shop or tavern.
 function canShopSite(u) {
-  let s = siteAt(u.x, u.y);
-  return !!(s && (s.kind === 'shop' || s.kind === 'tavern') && !isDestroyed(s));
+  const s = siteAt(u.x, u.y);
+  return !!s && (s.kind === 'shop' || s.kind === 'tavern') && !isDestroyed(s);
 }
 
 // Extra actions reuse the ordinary controls. Track both the unit and the physical item's turn charge.
@@ -118,8 +115,17 @@ function canUnitAct(u) {
     && (!u.hasPerformedAction || bonusActionAvailable(u));
 }
 
+// Canto: a Knight that has attacked may still move once.
+function cantoAvailable(u) {
+  return playerPhase && !locked && !!u?.cantoReady && !u.dead && !canUnitAct(u);
+}
+
 function canUnitMove(u) {
-  return canUnitAct(u) && (bonusActionAvailable(u) || !u.hasMoved);
+  return cantoAvailable(u) || canUnitAct(u) && (bonusActionAvailable(u) || !u.hasMoved);
+}
+
+function unitReady(u) {
+  return canUnitAct(u) || cantoAvailable(u);
 }
 
 function spendUnitAction(u) {
@@ -131,99 +137,240 @@ function spendUnitAction(u) {
   }
 }
 
-// Hide the unit action controls and clear the associated acting unit.
-function closeActionMenu() {
-  hideUnitActions();
-  actionUnit = null;
+// ---- Selection ----
+
+// Drop every pending choice. The last unit stays visible in the side panel.
+function clearSelection(show = null) {
+  closeActionMenu();
+  closeForecast();
+  hideTradePanel();
+  tradeUnit = null;
+  tradeUsed = false;
+  targeting = null;
+  moveOrigin = null;
+  selected = null;
+  reachable = [];
+  if (show) inspected = show;
 }
 
-// Select and inspect an eligible blue unit, reset targeting modes, and render its actions.
+// Pick up a unit: show where it can go and what it can hit.
+function selectUnit(u) {
+  clearSelection(u);
+  selected = u;
+  nextUnitCursor = alive('blue').indexOf(u);
+  reachable = canUnitMove(u) ? getReach(u) : [];
+  if (!canUnitMove(u) || !reachable.length) openActionMenu(u);
+  updateUI();
+  draw();
+}
+
+function inspectAt(x, y) {
+  clearSelection(at(x, y) || { kind: 'tile', x, y });
+  updateUI();
+  draw();
+}
+
+// Refresh menus and highlights after gear or a potion changed what the unit can do.
+function refreshActingUnit(u) {
+  if (targeting) targeting = null;
+  closeForecast();
+  if (selected === u) {
+    reachable = canUnitMove(u) ? getReach(u) : [];
+    if (actionUnit === u) renderUnitActions(u);
+  }
+  inspected = u;
+  updateUI();
+  draw();
+}
+
 function openActionMenu(u) {
   if (!canUnitAct(u)) return;
-  healingMode = false;
-  teleportMode = false;
-  mirrorstepMode = false;
-  grapnelMode = false;
-  chainLightningMode = false;
+  targeting = null;
+  closeForecast();
   actionUnit = u;
   selected = u;
   inspected = u;
   renderUnitActions(u);
 }
 
-// Close the action menu and prompt for an enemy target without spending the action yet.
-function chooseAttack() {
-  let u = actionUnit;
-  if (!canUnitAct(u)) return;
+function closeActionMenu() {
+  hideUnitActions();
+  actionUnit = null;
+}
+
+// Walk the selected unit to a highlighted tile, then offer its actions.
+async function moveSelectedTo(x, y) {
+  const u = selected;
+  if (!canUnitMove(u) || boardBusy() || !reachable.some(p => p[0] === x && p[1] === y)) return false;
+  const bonus = bonusActionAvailable(u), canto = cantoAvailable(u), origin = { unit: u, x: u.x, y: u.y, tiles: u.movedTiles || 0 };
+  const turnBlock = blockState, wasQuiet = !siteAt(x, y) || !['beacon', 'crate', 'stronghold'].includes(siteAt(x, y).kind);
   closeActionMenu();
-  healingMode = false;
-  selected = u;
   reachable = [];
-  if (!enemiesInRange(u).length) {
-    log('No enemy is in range for ' + u.name + '.');
-  } else
-    log('Choose a highlighted enemy to attack.');
+  if (canto) u.cantoReady = false;
+  const walk = walkUnit(u, x, y);
   updateUI();
-  draw();
-}
-
-// Enter healing target mode if a wounded ally is in range and highlight valid targets.
-function chooseHeal() {
-  let u = actionUnit;
-  if (!canUnitAct(u) || !isHealer(u)) return;
-  closeActionMenu();
-  selected = u;
-  reachable = [];
-  healingMode = true;
-  if (!woundedAlliesInHealRange(u).length) {
-    healingMode = false;
-    log('No wounded ally is in ' + u.name + '\'s healing range.');
-  } else
-    log('Choose a teal-highlighted ally for ' + u.name + ' to heal.');
-  updateUI();
-  draw();
-}
-
-// Find the first adjacent tile where the teleporting unit may legally land.
-function teleportLanding(u, target) {
-  let spots = [[target.x + 1, target.y], [target.x - 1, target.y], [target.x, target.y + 1], [target.x, target.y - 1]];
-  return spots.find(p => traversableFor(u, p[0], p[1]) && openDestination(p[0], p[1], u)) || null;
-}
-
-// Enter ally-targeting mode if the acting unit has the teleport ability.
-function chooseTeleport() {
-  let u = actionUnit;
-  if (!canUnitAct(u) || !hasItemAbility(u, 'teleportToFriendly')) return;
-  closeActionMenu();
-  healingMode = false;
-  teleportMode = true;
-  selected = u;
-  reachable = [];
-  log('Choose a friendly unit; ' + u.name + ' will teleport to an open adjacent tile.');
-  updateUI();
-  draw();
-}
-
-// Move beside the chosen ally and spend the unit's movement and action if a landing tile exists.
-function teleportToAlly(u, target) {
-  if (!canUnitAct(u) || !hasItemAbility(u, 'teleportToFriendly')) return;
-  let landing = teleportLanding(u, target);
-  if (!landing) {
-    log('No open tile beside ' + target.name + ' for ' + u.name + ' to teleport to.');
-    return;
+  await walk;
+  if (blockState !== turnBlock || u.dead) return false;
+  if (canto || bonus) {
+    if (bonus) spendUnitAction(u);
+    clearSelection(u);
+  } else {
+    u.hasMoved = true;
+    // Lighting a beacon or opening a crate cannot be taken back.
+    moveOrigin = wasQuiet ? origin : null;
+    if (!locked) openActionMenu(u);
   }
-  u.x = landing[0];
-  u.y = landing[1];
+  updateUI();
+  draw();
+  return true;
+}
+
+// Step back once: forecast, then aiming, then the move, then the selection.
+function stepBack() {
+  if (boardBusy()) return false;
+  if (tradeUnit) return void cancelTrade();
+  if (shopUnit) return void closeShopPanel();
+  const u = selected;
+  if (closeForecast() && targeting) {
+    // A move made only to preview an attack goes back with it.
+    if (targeting.auto) return chooseUndo();
+    if (targeting.targets.length > 1) {
+      updateUI();
+      draw();
+      return true;
+    }
+  }
+  if (targeting && u) {
+    targeting = null;
+    openActionMenu(u);
+  } else if (actionUnit && moveOrigin) return chooseUndo();
+  else if (selected || actionUnit) clearSelection(u || inspected);
+  else return false;
+  updateUI();
+  draw();
+  return true;
+}
+
+// Return an unspent unit to its saved pre-move tile and restore its movement options.
+function chooseUndo() {
+  const origin = moveOrigin, u = origin?.unit;
+  if (!u || u.hasPerformedAction || boardBusy()) return false;
+  [u.x, u.y] = [origin.x, origin.y];
+  u.movedTiles = origin.tiles;
+  u.hasMoved = false;
+  selectUnit(u);
+  return true;
+}
+
+function chooseWait() {
+  const u = actionUnit || selected;
+  if (!canUnitAct(u) || boardBusy()) return;
+  spendUnitAction(u);
+  clearSelection(u);
+  updateUI();
+  draw();
+}
+
+// Cycle to the next living blue unit that still has something to do.
+function nextMovableUnit() {
+  if (!playerPhase || locked || tradeUnit || shopUnit || boardBusy()) return;
+  const all = alive('blue'), ready = all.filter(unitReady);
+  if (!ready.length) return;
+  const from = selected ? all.indexOf(selected) : nextUnitCursor;
+  const chosen = ready.find(u => all.indexOf(u) > from) || ready[0];
+  selectUnit(chosen);
+  moveCursor(chosen.x, chosen.y);
+  centerBattlefield(chosen);
+}
+
+// ---- Aiming ----
+
+const MIRRORSTEP_RING = 'mirrorstep-ring', GRAPNEL_BRACER = 'grapnel-bracer', CLOCK_OF_ILLUSION = 'clock-of-illusion';
+
+// Every action that needs a target works the same way: list legal targets, then act on the chosen one.
+const TARGET_ACTIONS = {
+  attack: { hint: 'Choose an enemy to attack.', color: 'attack', targets: enemiesInRange, act: (u, target) => openForecast(u, target) },
+  heal: { hint: 'Choose an ally to heal.', color: 'heal', targets: woundedAlliesInHealRange, act: (u, target) => healUnit(u, target) },
+  teleport: { hint: 'Choose an ally to teleport beside.', color: 'magic', targets: teleportTargets, act: (u, target) => teleportToAlly(u, target) },
+  mirrorstep: { hint: 'Choose an ally to swap places with.', color: 'magic', targets: mirrorstepTargets, act: (u, target) => mirrorstepSwap(u, target) },
+  grapnel: { hint: 'Choose an enemy to pull one tile closer.', color: 'attack', targets: grapnelTargets, act: (u, target) => grapnelPull(u, target) },
+  lightning: { hint: 'Choose the first enemy the lightning strikes.', color: 'attack', targets: chainLightningTargets, act: (u, target) => castChainLightning(u, target) }
+};
+
+function chooseTarget(kind) {
+  const u = actionUnit, action = TARGET_ACTIONS[kind];
+  if (!canUnitAct(u) || !action || boardBusy()) return false;
+  const targets = action.targets(u);
+  if (!targets.length) return false;
+  closeActionMenu();
+  reachable = [];
+  targeting = { kind, unit: u, targets, color: action.color, hint: action.hint };
+  // With a single foe in range, go straight to the forecast.
+  if (kind === 'attack' && targets.length === 1) openForecast(u, targets[0]);
+  updateUI();
+  draw();
+  return true;
+}
+
+function resolveTarget(u) {
+  if (!targeting?.targets.includes(u)) return false;
+  return TARGET_ACTIONS[targeting.kind].act(targeting.unit, u);
+}
+
+// Clicking a foe in the red area walks to the best tile for the attack and shows the forecast.
+function planPlayerAttack(u, foe) {
+  if (!canUnitAct(u) || bonusActionAvailable(u)) return rangeCanHit(u, foe) ? { x: u.x, y: u.y } : null;
+  const spots = [{ x: u.x, y: u.y }, ...reachable.map(([x, y]) => ({ x, y }))].filter(spot => rangeCanHit({ ...u, ...spot }, foe));
+  const score = spot => (rangeCanHit(foe, { ...u, ...spot }) ? 0 : 4) + terrainDefense(spot) * 1.5
+    + (u.type === 'knight' ? Math.min(6, distance(u, spot)) * .5 : -distance(u, spot) * .1);
+  return spots.sort((a, b) => score(b) - score(a))[0] || null;
+}
+
+async function attackFromBestTile(foe) {
+  const u = selected, spot = planPlayerAttack(u, foe);
+  if (!spot || boardBusy()) return false;
+  const moved = spot.x !== u.x || spot.y !== u.y;
+  if (moved && !await moveSelectedTo(spot.x, spot.y)) return false;
+  if (!canUnitAct(u) || foe.dead || !rangeCanHit(u, foe)) return false;
+  closeActionMenu();
+  reachable = [];
+  targeting = { kind: 'attack', unit: u, targets: enemiesInRange(u), color: 'attack', hint: TARGET_ACTIONS.attack.hint, auto: moved && !!moveOrigin };
+  openForecast(u, foe);
+  updateUI();
+  draw();
+  return true;
+}
+
+// ---- Relics and spells ----
+
+function teleportLanding(u, target) {
+  return mapSteps.map(([dx, dy]) => [target.x + dx, target.y + dy]).find(([x, y]) => openDestination(x, y, u)) || null;
+}
+
+function teleportTargets(u) {
+  return canUnitAct(u) && hasItemAbility(u, 'teleportToFriendly') ? alive('blue').filter(v => v !== u && teleportLanding(u, v)) : [];
+}
+
+// Appear on a tile without walking there, then resolve whatever waits on it.
+function placeUnit(u, x, y) {
+  queueBoardEffect({ kind: 'warp', x: u.x, y: u.y, duration: 360 });
+  u.x = x;
+  u.y = y;
+  queueBoardEffect({ kind: 'warp', x, y, duration: 360 });
+  arriveOnTile(u);
+}
+
+function teleportToAlly(u, target) {
+  const landing = teleportLanding(u, target);
+  if (!teleportTargets(u).includes(target)) return false;
   u.hasMoved = true;
   spendUnitAction(u);
-  teleportMode = false;
-  moveOrigin = null;
-  selected = null;
-  inspected = u;
-  closeActionMenu();
-  log('<b>' + u.name + '</b> teleports beside ' + target.name + '.');
+  placeUnit(u, ...landing);
+  log('<b>' + escapeHtml(u.name) + '</b> teleports beside ' + escapeHtml(target.name) + '.');
+  clearSelection(u);
   updateUI();
   draw();
+  return true;
 }
 
 // The charge lives on the equipped item, so equipping or trading it cannot refresh it.
@@ -239,60 +386,25 @@ function spendRelic(u) {
   u.equipment.activeRelicUsedAt = level;
   u.hasMoved = true;
   spendUnitAction(u);
-  mirrorstepMode = false;
-  grapnelMode = false;
-  moveOrigin = null;
-  selected = null;
-  inspected = u;
-  reachable = [];
-  closeActionMenu();
+  clearSelection(u);
 }
-
-const MIRRORSTEP_RING = 'mirrorstep-ring';
 
 function mirrorstepTargets(u) {
   if (!canActivateRelic(u, MIRRORSTEP_RING)) return [];
-  return alive('blue').filter(v => v !== u && distance(u, v) <= 2
-    && traversableFor(u, v.x, v.y) && traversableFor(v, u.x, u.y));
-}
-
-function chooseMirrorstep() {
-  const u = actionUnit;
-  if (!mirrorstepTargets(u).length) return false;
-  closeActionMenu();
-  selected = u;
-  reachable = [];
-  mirrorstepMode = true;
-  log('Mirrorstep: choose a violet-highlighted ally. Press Esc to cancel.');
-  updateUI();
-  draw();
-  return true;
-}
-
-function cancelMirrorstep() {
-  if (!mirrorstepMode) return false;
-  mirrorstepMode = false;
-  if (canUnitAct(selected)) openActionMenu(selected);
-  updateUI();
-  draw();
-  return true;
+  return alive('blue').filter(v => v !== u && distance(u, v) <= 2 && traversableFor(u, v.x, v.y) && traversableFor(v, u.x, u.y));
 }
 
 function mirrorstepSwap(u, ally) {
   if (!mirrorstepTargets(u).includes(ally)) return false;
-  [u.x, u.y, ally.x, ally.y] = [ally.x, ally.y, u.x, u.y];
   spendRelic(u);
-  log('<b>' + escapeHtml(u.name) + '</b> swaps tiles with <b>' + escapeHtml(ally.name) + '</b> using Mirrorstep Ring.');
-  const captured = blockState.strongholdCaptured;
-  captureStronghold(u);
-  captureStronghold(ally);
-  if (!captured && blockState.strongholdCaptured) checkBlockVictory();
+  const from = [u.x, u.y];
+  placeUnit(u, ally.x, ally.y);
+  placeUnit(ally, ...from);
+  log('<b>' + escapeHtml(u.name) + '</b> swaps places with <b>' + escapeHtml(ally.name) + '</b>.');
   updateUI();
   draw();
   return true;
 }
-
-const GRAPNEL_BRACER = 'grapnel-bracer';
 
 function grapnelLanding(unit, enemy) {
   if (enemy?.team !== 'red' || enemy.dead || unit.x !== enemy.x && unit.y !== enemy.y) return null;
@@ -306,34 +418,8 @@ function grapnelTargets(unit) {
   return canActivateRelic(unit, GRAPNEL_BRACER) ? alive('red').filter(enemy => grapnelLanding(unit, enemy)) : [];
 }
 
-function chooseGrapnel() {
-  const unit = actionUnit;
-  if (!grapnelTargets(unit).length) return false;
-  closeActionMenu();
-  selected = unit;
-  reachable = [];
-  grapnelMode = true;
-  log('Grapnel: choose a highlighted enemy in the same row or column. Press Esc to cancel.');
-  updateUI();
-  draw();
-  return true;
-}
-
-function cancelGrapnel() {
-  if (!grapnelMode) return false;
-  grapnelMode = false;
-  if (canUnitAct(selected)) {
-    openActionMenu(selected);
-    reachable = canUnitMove(selected) ? getReach(selected) : [];
-  }
-  updateUI();
-  draw();
-  return true;
-}
-
 function grapnelPull(unit, enemy) {
-  if (!canActivateRelic(unit, GRAPNEL_BRACER)) return false;
-  const landing = grapnelLanding(unit, enemy);
+  const landing = canActivateRelic(unit, GRAPNEL_BRACER) && grapnelLanding(unit, enemy);
   if (!landing) return false;
   [enemy.x, enemy.y] = landing;
   spendRelic(unit);
@@ -343,17 +429,14 @@ function grapnelPull(unit, enemy) {
   return true;
 }
 
-const CLOCK_OF_ILLUSION = 'clock-of-illusion';
-
 function illusionLanding(u) {
-  if (!canActivateRelic(u, CLOCK_OF_ILLUSION) || u.isVip || isIllusion(u)
-    || units.some(v => v.illusionOwnerId === u.id)) return null;
+  if (!canActivateRelic(u, CLOCK_OF_ILLUSION) || u.isVip || isIllusion(u) || units.some(v => v.illusionOwnerId === u.id)) return null;
   return mapSteps.map(([dx, dy]) => [u.x + dx, u.y + dy]).find(([x, y]) => openDestination(x, y, u)) || null;
 }
 
 function chooseIllusion() {
   const u = actionUnit, landing = illusionLanding(u);
-  if (!landing) return false;
+  if (!landing || boardBusy()) return false;
   const copyItem = item => item && !isBloodlustRing(item) ? { ...clone(item), illusionCopy: true } : null;
   const echo = {
     ...clone(u), id: 'illusion:' + u.id, illusionOwnerId: u.id, name: u.name + ' (Illusion)',
@@ -362,40 +445,10 @@ function chooseIllusion() {
     hasMoved: true, hasPerformedAction: true
   };
   delete echo.bryersGeneration; // An illusion never counts as a living Bryers.
-  [u.x, u.y] = landing;
-  units.push(echo);
   spendRelic(u);
-  log('<b>' + escapeHtml(u.name) + '</b> leaves an illusion and blinks to (' + u.x + ', ' + u.y
-    + '). The illusion can act next Player Phase.');
-  const captured = blockState.strongholdCaptured;
-  captureStronghold(u);
-  if (!captured && blockState.strongholdCaptured) checkBlockVictory();
-  updateUI();
-  draw();
-  return true;
-}
-
-// Select only the initial enemy; follow-up targets are chosen by the spell.
-function chooseChainLightning() {
-  const caster = actionUnit;
-  if (!chainLightningTargets(caster).length) return false;
-  closeActionMenu();
-  selected = caster;
-  reachable = [];
-  chainLightningMode = true;
-  log('Chain Lightning: choose a highlighted enemy within 3 tiles. Press Esc to cancel.');
-  updateUI();
-  draw();
-  return true;
-}
-
-function cancelChainLightning() {
-  if (!chainLightningMode) return false;
-  chainLightningMode = false;
-  if (canUnitAct(selected)) {
-    openActionMenu(selected);
-    reachable = canUnitMove(selected) ? getReach(selected) : [];
-  }
+  placeUnit(u, ...landing);
+  units.push(echo);
+  log('<b>' + escapeHtml(u.name) + '</b> leaves an illusion behind. It can act on your next turn.');
   updateUI();
   draw();
   return true;
@@ -410,111 +463,50 @@ function resolveBlockIllusions() {
       if (owner && !owner.dead && addToBag(owner, item, 'the fading illusion')) recovered.push(item.name);
       else lost.push(item.name);
     }
-    for (const item of [echo.weapon, echo.equipment])
-      if (item && !item.illusionCopy) lost.push(item.name);
-    log('<b>' + escapeHtml(echo.name) + '</b> fades at the end of the block.');
+    for (const item of [echo.weapon, echo.equipment]) if (item && !item.illusionCopy) lost.push(item.name);
   }
   units = units.filter(u => !isIllusion(u));
   return { recovered, lost };
 }
 
-// Restore an ally's HP, spend the healer's action, and update the log and board.
 function healUnit(healer, target) {
-  if (!canUnitAct(healer) || !target || target.dead || target.team !== healer.team || target === healer
-    || target.hp >= maxHitPoints(target) || !healRangeCanHit(healer, target)) return;
+  if (!canUnitAct(healer) || !woundedAlliesInHealRange(healer).includes(target)) return false;
   spendUnitAction(healer);
   applyHealing(healer, target);
-  moveOrigin = null;
-  healingMode = false;
-  selected = null;
-  reachable = [];
-  inspected = healer;
-  closeActionMenu();
-  closeTradePanel();
-  updateUI();
-  draw();
-}
-
-// Keep the action and undo available when the visit cannot be completed.
-function chooseVisit() {
-  const unit = actionUnit;
-  if (!canUnitAct(unit)) return false;
-  const site = siteAt(unit.x, unit.y);
-  if (!visitSite(unit, site)) {
-    renderUnitActions(unit, canVisitSite(site)
-      ? 'Reward unclaimed: the bag is full or already contains that item. Your action is still available.'
-      : 'This tile has no unclaimed settlement visit.');
-    return false;
-  }
-  healingMode = false;
-  closeActionMenu();
-  spendUnitAction(unit);
-  moveOrigin = null;
-  selected = null;
-  reachable = [];
-  inspected = unit;
+  clearSelection(healer);
   updateUI();
   draw();
   return true;
 }
 
-// End the selected blue unit's action without taking another step.
-function chooseWait() {
-  healingMode = false;
-  let u = actionUnit || selected;
-  if (!canUnitAct(u)) return;
-  closeActionMenu();
-  spendUnitAction(u);
-  moveOrigin = null;
-  selected = null;
-  inspected = u;
-  reachable = [];
-  log(u.name + ' waits.');
+// Keep the action and undo available when the visit cannot be completed.
+function chooseVisit() {
+  const unit = actionUnit;
+  if (!canUnitAct(unit) || boardBusy()) return false;
+  if (!visitSite(unit, siteAt(unit.x, unit.y))) {
+    notify('The reward does not fit: the bag is full or already holds that item. The visit is still available.');
+    return false;
+  }
+  spendUnitAction(unit);
+  clearSelection(unit);
   updateUI();
   draw();
+  return true;
 }
 
-// Return an unspent unit to its saved pre-move tile and restore its movement options.
-function chooseUndo() {
-  healingMode = false;
-  let u = actionUnit || selected, origin = moveOrigin;
-  if (!u || !origin || origin.unit !== u || u.hasPerformedAction) return;
-  u.x = origin.x;
-  u.y = origin.y;
-  u.hasMoved = false;
-  moveOrigin = null;
-  closeActionMenu();
-  closeTradePanel();
-  selected = u;
-  inspected = u;
-  reachable = getReach(u);
-  log(u.name + ' returns to the original position.');
-  updateUI();
-  draw();
-}
+// ---- Trading ----
 
-// Use the wait action only when the current selection is a blue unit with an action left.
-function waitSelected() {
-  if (canUnitAct(selected))
-    chooseWait();
-}
-
-// Hide trade controls and clear the temporary trade session state.
 function closeTradePanel() {
   hideTradePanel();
   tradeUnit = null;
   tradeUsed = false;
 }
 
-// Start a trade with adjacent allies, or return to the action menu if there are none.
 function openTrade() {
-  let u = actionUnit;
-  if (!canUnitAct(u)) return;
-  let friends = adjacentFriends(u);
-  if (!friends.length) {
-    openActionMenu(u);
-    return;
-  }
+  const u = actionUnit;
+  if (!canUnitAct(u) || boardBusy()) return;
+  const friends = adjacentFriends(u);
+  if (!friends.length) return;
   closeActionMenu();
   tradeUnit = u;
   tradeUsed = false;
@@ -524,182 +516,104 @@ function openTrade() {
   draw();
 }
 
-// Find the living blue unit currently chosen as the trade partner.
-function tradeTargetUnit() {
-  let id = selectedTradeTargetId();
-  return alive('blue').find(u => u.id === id) || null;
-}
-
 // Decode an inventory key into the item and its bag index or equipment slot.
 function tradeEntry(unit, key) {
-  let [area, raw] = String(key || '').split(':');
+  const [area, raw] = String(key || '').split(':');
   if (area === 'bag') {
-    let index = Number(raw), item = unit?.bag?.[index];
+    const index = Number(raw), item = unit?.bag?.[index];
     return item ? { area, index, item } : null;
   }
   if (area === 'slot' && (raw === 'weapon' || raw === 'equipment')) {
-    let item = unit?.[raw];
-    return item ? { area: 'slot', slot: raw, item } : null;
+    const item = unit?.[raw];
+    return item ? { area, slot: raw, item } : null;
   }
   return null;
 }
 
-// Move the chosen item into the recipient's bag when there is room and record the transfer.
-function transferTrade(direction) {
-  let source = direction === 'give' ? tradeUnit : tradeTargetUnit(),
-    destination = direction === 'give' ? tradeTargetUnit() : tradeUnit,
-    key = selectedTradeItemKey(direction);
-  if (!source || !destination || !key || (!tradeUsed && !canUnitAct(tradeUnit))) return;
-  let entry = tradeEntry(source, key);
-  if (!entry || entry.item.illusionCopy) return;
-  if (isBloodlustRing(entry.item) && isIllusion(destination)) {
-    log('Illusions cannot carry the Ring of Bloodlust.');
-    return;
-  }
-  if ((destination.bag || []).length >= bagCapacity()) {
-    log(destination.name + ' cannot receive ' + entry.item.name + '; the bag is full (' + bagCapacity()
-      + ' items).');
-    return;
+// Move the chosen item into the recipient's bag when there is room. The first transfer spends the action.
+function transferTrade(direction, key) {
+  const source = direction === 'give' ? tradeUnit : tradeTargetUnit(), destination = direction === 'give' ? tradeTargetUnit() : tradeUnit;
+  if (!source || !destination || !tradeUsed && !canUnitAct(tradeUnit)) return false;
+  const entry = tradeEntry(source, key), issue = tradeIssue(entry?.item, destination);
+  if (!entry || issue) {
+    if (issue) notify(issue);
+    return false;
   }
   // Pay before moving gear, so trading away the Crown cannot duplicate its charge.
   if (!tradeUsed) spendUnitAction(tradeUnit);
-  if (entry.area === 'bag')
-    source.bag.splice(entry.index, 1);
-  else
+  if (entry.area === 'bag') source.bag.splice(entry.index, 1);
+  else {
     source[entry.slot] = null;
-  destination.bag = destination.bag || [];
-  destination.bag.push(entry.item);
+    source.hp = Math.min(source.hp, maxHitPoints(source));
+  }
+  (destination.bag ||= []).push(entry.item);
   tradeUsed = true;
-  log(tradeUnit.name + ' trades ' + weaponIcon(entry.item) + ' <b>' + entry.item.name + '</b> with '
-    + destination.name + '.');
-  inspected = tradeUnit;
+  moveOrigin = null;
+  log(escapeHtml(source.name) + ' gives ' + itemIcon(entry.item) + ' <b>' + escapeHtml(entry.item.name) + '</b> to ' + escapeHtml(destination.name) + '.');
   renderTradePanel();
   updateUI();
   draw();
+  return true;
 }
 
-// The first transfer spends the action. Done closes the already-paid trade.
+function tradeIssue(item, destination) {
+  if (!item || item.illusionCopy) return 'That item cannot be traded.';
+  if (isBloodlustRing(item) && isIllusion(destination)) return 'Illusions cannot carry the Ring of Bloodlust.';
+  if ((destination.bag || []).length >= bagCapacity()) return escapeHtml(destination.name) + '’s bag is full.';
+  return '';
+}
+
 function finishTrade() {
-  healingMode = false;
-  let u = tradeUnit;
-  if (!u) return;
-  if (!tradeUsed) {
-    cancelTrade();
-    return;
-  }
-  closeTradePanel();
-  moveOrigin = null;
-  selected = null;
-  inspected = u;
-  reachable = [];
-  log(u.name + ' completes the trade and ends the action.');
+  if (!tradeUnit) return;
+  if (!tradeUsed) return cancelTrade();
+  clearSelection(tradeUnit);
   updateUI();
   draw();
 }
 
-// Close the trade and restore the acting unit's menu if nothing moved and it can still act.
 function cancelTrade() {
-  healingMode = false;
-  if (tradeUnit && tradeUsed) return finishTrade();
   const u = tradeUnit;
+  if (u && tradeUsed) return finishTrade();
   closeTradePanel();
-  if (canUnitAct(u)) {
-    openActionMenu(u);
-    reachable = canUnitMove(u) ? getReach(u) : [];
-    log(u.name + ' cancels the trade and keeps the action.');
-  }
+  if (canUnitAct(u)) openActionMenu(u);
   updateUI();
   draw();
 }
 
-// Clear the shop visit and refresh the board and sidebar.
+// ---- Shops ----
+
 function closeShopPanel() {
   hideShopPanel();
   shopUnit = null;
   shopSite = null;
   updateUI();
   draw();
+  scheduleDeveloperAutoPlay();
 }
 
-// Spend the unit's action to open the eligible shop or tavern on its tile.
+// Spend the unit's action to open the shop or tavern on its tile.
 function openShop() {
-  let u = actionUnit || selected, site = u && siteAt(u.x, u.y);
-  if (!canUnitAct(u) || !site || !canShopSite(u)) return;
+  const u = actionUnit || selected, site = u && siteAt(u.x, u.y);
+  if (!canUnitAct(u) || !canShopSite(u) || boardBusy()) return;
   spendUnitAction(u);
-  closeActionMenu();
-  closeTradePanel();
-  moveOrigin = null;
-  selected = null;
-  inspected = u;
+  clearSelection(u);
   shopUnit = u;
   shopSite = site;
-  log('<b>' + u.name + '</b> visits ' + site.name + '.');
   renderShopPanel();
   updateUI();
   draw();
 }
 
-// Refresh the shared sidebar panes and header from current game state.
+// ---- Shared refresh ----
+
 function updateUI() {
-  renderTriangleInfo();
-  renderRunHeader();
-  renderTurnControls();
+  if (simulating || !mapLayout) return;
+  renderHud();
   renderSelectedUnit(selected || inspected);
-  renderRunStatus();
   syncDeveloperTools();
 }
 
-// Clear active selection and targeting but keep the last unit available for inspection.
-function unselectCurrentUnit() {
-  if (locked || tradeUnit || shopUnit) return;
-  let prior = selected || actionUnit;
-  healingMode = false;
-  teleportMode = false;
-  mirrorstepMode = false;
-  grapnelMode = false;
-  chainLightningMode = false;
-  closeActionMenu();
-  closeTradePanel();
-  selected = null;
-  reachable = [];
-  if (prior)
-    inspected = prior;
-  updateUI();
-  draw();
-}
-
-// Cycle to the next living blue unit that can still move and act.
-function nextMovableUnit() {
-  if (!playerPhase || locked || tradeUnit || shopUnit) return;
-  mirrorstepMode = false;
-  grapnelMode = false;
-  chainLightningMode = false;
-  closeActionMenu();
-  closeTradePanel();
-  moveOrigin = null;
-  let all = alive('blue'),
-    ready = all.filter(canUnitMove);
-  if (!ready.length) {
-    updateUI();
-    return;
-  }
-  let current = selected && ready.includes(selected) ? ready.indexOf(selected) : -1,
-    chosen = ready[(current + 1) % ready.length];
-  selected = chosen;
-  inspected = chosen;
-  if (bonusActionAvailable(chosen)) openActionMenu(chosen);
-  reachable = getReach(chosen);
-  nextUnitCursor = all.indexOf(chosen);
-  centerBattlefield(chosen);
-  updateUI();
-  draw();
-}
-
+initGamePreferences();
 initDeveloperTools();
 initInput();
-loadConfig();
-// Redraw when the atlas finishes loading if a battlefield is already active.
-loadBoardSprites(() => {
-  if (mapLayout)
-    draw();
-});
+loadArt().then(loadConfig);

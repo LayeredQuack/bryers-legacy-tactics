@@ -1,4 +1,2 @@
-/* Global namespace for Bryer's Legacy Tactics modules.
- * This is intentionally framework-free so concatenated source files can share one API.
- */
-globalThis.BLT = globalThis.BLT || {};
+/* Shared namespace. The build joins every source file into one classic script, so functions are global. */
+globalThis.BLT = {};

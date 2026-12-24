@@ -1,10 +1,4 @@
-/* Map, terrain, settlement, and movement subsystem.
- * Extracted in Phase 2, Step 6. Interfaces remain stable while later steps
- * migrate map callers to BLT.map.
- */
-
-globalThis.BLT.map = globalThis.BLT.map || {};
-globalThis.BLT.map.moduleName = 'map-terrain-generation';
+/* Map generation, terrain rules, settlements, and movement. */
 
 const WORLD_WIDTH = 30, WORLD_HEIGHT = 24;
 
@@ -25,16 +19,7 @@ function terrain() {
 
 // Read the map generation settings or supply built-in defaults.
 function generatedMapSettings() {
-  return cfg.game.mapGeneration || {
-    enabled: true,
-    width: W,
-    height: H,
-    forestChance: .12,
-    mountainChance: .04,
-    waterChance: .04,
-    townCount: 2,
-    castleDefense: 2
-  };
+  return cfg.game.mapGeneration || DEFAULT_CONFIG.game.mapGeneration;
 }
 
 // Recognize the current board and both older sizes without reshaping a saved battle.
@@ -302,7 +287,7 @@ function chooseMapSite(rows, sites, minX, maxX, preferLandforms = false) {
 
 // Add towns, fortresses, or a stronghold when the current scenario calls for them.
 function applyBlockMapFeatures() {
-  const block = activeBlock(), current = currentBlock();
+  const block = activeBlock();
   if (!mapLayout) return;
   const structures = scenarioStructureSites(block.id), clearings = enemyDeploymentClearings();
   if (block.id === 'structure')
@@ -338,8 +323,6 @@ function applyBlockMapFeatures() {
     mapLayout.terrain = rows.map(row => row.join(''));
     addScenarioSite(site.kind, site.name, site.x, site.y);
   }
-  if (current.id === 'gauntlet')
-    log('<b>The Gauntlet trial:</b> ' + activeBlock().name + '. Defeat all three Kings.');
 }
 
 // Generate a connected battlefield, retry invalid layouts, and place the standard sites.
@@ -460,19 +443,22 @@ function settlementTurnHealFraction() {
     || 0));
 }
 
-// Apply start-of-phase recovery to living teammates on intact sites and log actual healing.
+// Buildings that shelter units. Crates, beacons, and enemy bases do not heal anyone.
+function isSettlement(site) {
+  return !!site && !isDestroyed(site) && !['beacon', 'crate'].includes(site.kind);
+}
+
+// Apply start-of-phase recovery to units on intact sites. Famine cancels it.
 function healUnitsOnSettlements(team) {
-  let fraction = settlementTurnHealFraction();
-  if (!fraction) return;
+  const fraction = settlementTurnHealFraction();
+  if (!fraction || currentOmen()?.noSettlementHealing) return;
   for (const unit of alive(team)) {
-    let site = siteAt(unit.x, unit.y);
-    if (!site || isDestroyed(site)) continue;
-    let max = maxHitPoints(unit),
-      before = unit.hp,
-      amount = Math.max(1, Math.ceil(max * fraction));
-    unit.hp = Math.min(max, unit.hp + amount);
-    if (unit.hp > before)
-      log(site.name + ' restores ' + unit.name + ' for <b>' + (unit.hp - before) + ' HP</b>.');
+    const site = siteAt(unit.x, unit.y);
+    if (!isSettlement(site)) continue;
+    const restored = restoreHp(unit, Math.max(1, Math.ceil(maxHitPoints(unit) * fraction)), 'settlement');
+    if (!restored) continue;
+    queueHealEffect(unit, unit, restored);
+    log(escapeHtml(site.name) + ' restores <b>' + restored + ' HP</b> to ' + escapeHtml(unit.name) + '.');
   }
 }
 
@@ -518,34 +504,40 @@ function distance(a, b) {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 }
 
-// Find empty landing tiles within the unit's movement budget by breadth-first search.
-function getReach(u) {
-  let seen = new Map([[u.x + ',' + u.y, 0]]), q = [[u.x, u.y, 0]], out = [];
-  while (q.length) {
-    let [x, y, d] = q.shift();
-    if (d === effectiveMove(u)) continue;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      let nx = x + dx, ny = y + dy, k = nx + ',' + ny;
-      if (!seen.has(k) && traversableFor(u, nx, ny)) {
-        seen.set(k, d + 1);
-        q.push([nx, ny, d + 1]);
-        if (openDestination(nx, ny, u))
-          out.push([nx, ny]);
-      }
+// Breadth-first walk within the unit's movement. Returns steps and the tile each square was entered from.
+function movementField(u) {
+  const limit = effectiveMove(u), start = u.y * W + u.x, field = new Map([[start, { x: u.x, y: u.y, steps: 0, from: null }]]);
+  const queue = [field.get(start)];
+  for (let i = 0; i < queue.length; i++) {
+    const cell = queue[i];
+    if (cell.steps === limit) continue;
+    for (const [dx, dy] of mapSteps) {
+      const x = cell.x + dx, y = cell.y + dy, key = y * W + x;
+      if (field.has(key) || !traversableFor(u, x, y)) continue;
+      const next = { x, y, steps: cell.steps + 1, from: cell };
+      field.set(key, next);
+      queue.push(next);
     }
   }
-  return out;
+  return field;
 }
 
-// Keep existing combat callers pointed at the combined terrain defense calculation.
-function forestDef(u) {
-  return terrainDefense(u);
+// List empty landing tiles, nearest first.
+function getReach(u) {
+  return [...movementField(u).values()].filter(cell => cell.steps && openDestination(cell.x, cell.y, u)).map(cell => [cell.x, cell.y]);
 }
 
-// All views and visit paths use the same site eligibility rule.
+// The route a unit would walk to a tile, starting where it stands.
+function movePath(u, x, y) {
+  const route = [];
+  for (let cell = movementField(u).get(y * W + x); cell; cell = cell.from) route.unshift({ x: cell.x, y: cell.y });
+  return route;
+}
+
+const VISITABLE_SITES = ['town', 'castle'];
+
 function canVisitSite(site) {
-  return !!site && !['fortress', 'stronghold', 'shop', 'tavern', 'ruin'].includes(site.kind)
-    && !isDestroyed(site) && !visited.has(siteKey(site));
+  return !!site && VISITABLE_SITES.includes(site.kind) && !isDestroyed(site) && !visited.has(siteKey(site));
 }
 
 // Commit only a successful visit; a rejected reward stays cached and unclaimed.
@@ -555,28 +547,17 @@ function visitSite(unit, site) {
   if (item && !addToBag(unit, item, site.name)) return false;
   visited.add(siteKey(site));
   log(escapeHtml(unit.name) + ' visits <b>' + escapeHtml(site.name) + '</b>.');
-  if (!item) {
-    const max = unitMaxHp(unit), before = unit.hp;
-    unit.hp = Math.min(max, before + Math.ceil(max * .35));
-    log(escapeHtml(site.name) + ' provides supplies and restores ' + escapeHtml(unit.name) + ' for <b>'
-      + (unit.hp - before) + ' HP</b>.');
-  }
+  if (item) floatText(unit, item.name, '#ffe9a8');
+  else queueHealEffect(unit, unit, restoreHp(unit, unitMaxHp(unit) * .35, 'settlement'));
+  raiseBanner(site);
   return true;
 }
 
-// Mark an eligible site as destroyed when an enemy reaches it and let the enemy claim a compatible upgrade from its loot.
+// An enemy that reaches a town burns it down and keeps any upgrade it finds.
 function destroySite(enemy, s) {
-  if (!s || isDestroyed(s) || s.kind === 'fortress' || s.kind === 'stronghold' || s.kind === 'shop'
-    || s.kind === 'tavern') return;
-  // The reward was rolled for this specific settlement and level before either side reached it.
-  let item = settlementRewardFor(s);
+  if (!VISITABLE_SITES.includes(s?.kind) || isDestroyed(s)) return;
+  const item = settlementRewardFor(s), claimed = visited.has(siteKey(s));
   destroyedSites.add(destroyKey(s));
-  log('<b>' + enemy.name + '</b> destroys <b>' + s.name + '</b>; it becomes ruins.');
-  if (item && weaponCanEquip(enemy, item) && weaponScore(item) > weaponScore(enemy.weapon)) {
-    enemy.weapon = clone(item);
-    log('<b>' + enemy.name + '</b> recovers ' + weaponIcon(item) + ' <b>' + item.name
-      + '</b> from the ruins and equips it.');
-  } else if (item) {
-    log('A hidden reward is lost in the ruins.');
-  }
+  log('<b>' + escapeHtml(enemy.name) + '</b> destroys <b>' + escapeHtml(s.name) + '</b>; it becomes ruins.');
+  if (item && !claimed) claimEnemyWeapon(enemy, item);
 }

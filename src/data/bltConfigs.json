@@ -5,18 +5,16 @@
     "enableDeveloperTools": true,
     "maxUnitLevel": 15,
     "startingPlayerCount": 10,
-    "maxCampaignLevel": 0,
-    "experiencePerDamage": 1,
-    "experiencePerHeal": 9,
+    "experiencePerDamage": 2,
+    "experiencePerHeal": 12,
     "experienceForDefending": 1,
-    "enemyHpScalePerLevel": 0.14,
-    "enemyDamageScaleEveryLevels": 2,
-    "townWeaponChance": 0.75,
-    "enemyWeaponDropChance": 0.35,
-    "betweenLevelHeal": 0.5,
-    "configVersion": 22,
-    "itemSystem": "unique-item-stats-weapon-triangle-and-duck-steel",
-    "tileThemeSystem": "cycle-by-campaign-level",
+    "experiencePerDefeat": 15,
+    "experienceToLevel": {
+      "base": 60,
+      "perLevel": 40,
+      "description": "EXP needed for the next level = base + perLevel x current level."
+    },
+    "configVersion": 23,
     "weaponTriangle": {
       "enabled": true,
       "damageBonus": 2,
@@ -39,44 +37,21 @@
         }
       }
     },
-    "inventorySystem": "five-slot-bags-dual-equipment-and-tiered-special-items",
-    "enemyLootBehavior": "equip-better-compatible-weapons",
-    "weaponTiers": [
-      "training",
-      "iron",
-      "steel",
-      "duck-steel"
-    ],
-    "healerSystem": "party-and-enemy-support",
-    "difficultySystem": "scales-by-eight-block-round",
     "enemyDifficulty": {
-      "levelsPerTier": 8,
       "baseEnemyCount": 7,
-      "extraEnemiesPerTier": 1,
-      "maxEnemyCount": 8,
-      "hpScalePerTier": 0.18,
+      "extraEnemiesPerTier": 3,
+      "maxEnemyCount": 18,
+      "hpScalePerTier": 0.3,
+      "hpScalePerBlock": 0.03,
       "damageBonusPerTier": 1,
-      "kingDamageBonus": 0
+      "troopHpScale": 0.72,
+      "troopWeaponLag": 1,
+      "description": "Round = tier. Each round adds enemies, HP and damage; each block inside a round adds a little HP. troopHpScale softens everyone except Kings; troopWeaponLag keeps regular troops one weapon tier behind during round 1."
     },
     "enemyHealers": {
       "minPerLevel": 0,
       "maxPerLevel": 2
     },
-    "enemyWeaponProgression": {
-      "afterLevel3": {
-        "ironChance": 0.25
-      },
-      "afterLevel5": {
-        "steelChance": 0.25,
-        "ironChance": 0.5
-      },
-      "afterLevel7": {
-        "duckSteelChance": 0.25,
-        "steelChance": 0.5,
-        "ironChance": 0.25
-      }
-    },
-    "settlementLootSystem": "tiered-weapons-and-relic-equipment",
     "settlementLootProgression": {
       "guaranteedItem": true,
       "startTurnHealFraction": 0.15,
@@ -97,11 +72,6 @@
       "castleDefense": 2,
       "description": "Generates connected ridges and occasional bridged rivers. The map layout, settlements, and rolled loot are saved with the campaign."
     },
-    "meleeClassOverhaul": {
-      "description": "Warriors use swords and axes; Heavy Infantry use lances and axes; Knights use lances and swords. Heavy Infantry have 50% more HP and 1 less move than Warriors.",
-      "heavyInfantryHpMultiplier": 1.5,
-      "heavyInfantryMovePenalty": 1
-    },
     "blockSystem": {
       "blockCount": 8,
       "blocks": [
@@ -110,66 +80,146 @@
           "name": "Structure",
           "theme": "field",
           "objective": "Defeat the Instructor King.",
-          "settlements": 5
+          "settlements": 5,
+          "rule": {
+            "name": "Rally Banners",
+            "text": "Every town or castle you visit raises a banner. Each banner gives your whole party +1 damage for this block, up to +3."
+          },
+          "bonus": {
+            "text": "Raise 3 banners",
+            "gold": 200
+          },
+          "briefing": "The orders are simple: break the Instructor King. The townsfolk are with us. Raise our colors and they will fight harder.",
+          "kingAI": "march"
         },
         {
           "id": "navigation",
           "name": "Navigation",
           "theme": "ice",
-          "objective": "Defeat the Instructor King through difficult terrain. Use a bridge if a river divides the map; unbridged water requires a water-crossing relic.",
+          "objective": "Defeat the Instructor King beyond the frozen pass.",
           "forestChance": 0.24,
           "mountainChance": 0.12,
           "waterChance": 0.16,
-          "riverChance": 0.48
+          "riverChance": 0.48,
+          "rule": {
+            "name": "Blizzard",
+            "text": "Snow slows your party by 1 Move for each unlit beacon. End a move on a beacon to light it."
+          },
+          "bonus": {
+            "text": "Light both beacons",
+            "gold": 200
+          },
+          "briefing": "The pass is buried. Two old signal beacons still stand. Light them and the company can march at full speed.",
+          "kingAI": "march",
+          "reinforcementTurn": 7
         },
         {
           "id": "sorcery",
           "name": "Sorcery",
           "theme": "plains",
-          "objective": "Defeat the Instructor King. Clock of Illusion is a featured victory reward if the party does not already have one."
+          "objective": "Defeat the Instructor King in the enchanted field.",
+          "rule": {
+            "name": "Lightning Storm",
+            "text": "Glowing runes mark where lightning will strike at the end of the enemy phase. It hurts anyone standing there, friend or foe."
+          },
+          "bonus": {
+            "text": "Let the storm strike 3 enemies",
+            "gold": 200
+          },
+          "briefing": "This field is enchanted. Lightning falls where the runes burn, and it does not care which banner you carry.",
+          "kingAI": "march"
         },
         {
           "id": "tactics",
           "name": "Tactics",
           "theme": "desert",
-          "objective": "Defeat the Instructor King leading a balanced ten-unit enemy force.",
-          "balancedEnemyForce": true
+          "objective": "Defeat the Instructor King and his drilled ten-unit force.",
+          "balancedEnemyForce": true,
+          "rule": {
+            "name": "Captains",
+            "text": "Enemies within 2 tiles of a Captain hit harder: +1 damage, +2 in round 2, +3 after that. The King takes half damage while any Captain lives."
+          },
+          "bonus": {
+            "text": "Win within 7 turns",
+            "gold": 200
+          },
+          "briefing": "A balanced force, well drilled. Their Captains hold it together. Cut them down before you challenge the King.",
+          "kingAI": "hold"
         },
         {
           "id": "strategy",
           "name": "Strategy",
           "theme": "field",
-          "objective": "Survive and defeat three enemy waves. Reinforcements arrive from enemy fortresses every three turns.",
+          "objective": "Survive and defeat three enemy waves.",
           "waves": 3,
-          "waveInterval": 3
+          "waveInterval": 3,
+          "rule": {
+            "name": "Supply Drops",
+            "text": "A supply crate lands after each wave. Reach it before the enemy for gold and a potion."
+          },
+          "bonus": {
+            "text": "Collect 2 crates",
+            "gold": 200
+          },
+          "briefing": "No King today, only numbers. Three waves are coming. Hold together, and send someone fast for the supply drops."
         },
         {
           "id": "shield",
           "name": "Way of the Shield",
           "theme": "ice",
-          "objective": "Defeat all enemies while Bryers, the VIP, survives.",
+          "objective": "Defeat every enemy and keep Bryers, the VIP, alive.",
           "vip": true,
-          "allEnemiesRequired": true
+          "allEnemiesRequired": true,
+          "rule": {
+            "name": "Bodyguard",
+            "text": "A healthy ally next to the VIP steps in and takes the hit when an enemy attacks them."
+          },
+          "bonus": {
+            "text": "Keep the VIP above half HP",
+            "gold": 200
+          },
+          "briefing": "One of our own is out there and cannot fight alone. Keep them close. Keep them breathing.",
+          "kingAI": "march"
         },
         {
           "id": "blade",
           "name": "Way of the Blade",
           "theme": "desert",
-          "objective": "Capture the enemy stronghold, defeat the extra-strong King, and rout all enemies.",
+          "objective": "Capture the stronghold, defeat the King, and rout every enemy.",
           "stronghold": true,
           "allEnemiesRequired": true,
-          "strongKing": true
+          "strongKing": true,
+          "rule": {
+            "name": "Blood Momentum",
+            "text": "Every defeat gives the victor +1 damage for this block, up to +5. Both sides. Capturing the stronghold wounds the King."
+          },
+          "bonus": {
+            "text": "Capture the stronghold by turn 8",
+            "gold": 200
+          },
+          "briefing": "This is a place for the bold. Every kill feeds the blade, theirs as well as ours. Take the stronghold and the King will bleed.",
+          "kingAI": "hold"
         },
         {
           "id": "gauntlet",
           "name": "The Gauntlet",
           "theme": "plains",
-          "objective": "A harder random trial. Defeat all three Kings to clear the block.",
+          "objective": "Defeat all three Kings.",
           "gauntlet": true,
-          "kings": 3
+          "kings": 3,
+          "rule": {
+            "name": "Royal Fury",
+            "text": "When a King falls, your party recovers 25% HP and the remaining Kings gain +2 damage and +1 Move."
+          },
+          "bonus": {
+            "text": "Lose no one",
+            "gold": 200
+          },
+          "briefing": "Three Kings. One company. Everything you have learned comes down to this.",
+          "kingAI": "march"
         }
       ],
-      "description": "Blocks repeat indefinitely. Every Block increases difficulty; Block 9 is a harder Structure block, then the sequence repeats."
+      "description": "Blocks repeat in rounds. rule = the block's special mechanic, bonus = optional goal paid in gold × round, kingAI = march (advances from turn 4) or hold (waits until you are close)."
     },
     "enemyLevelProgression": {
       "blocksPerRound": 8,
@@ -263,7 +313,88 @@
       "sellFraction": 0.5,
       "tavernRecruitCost": 500,
       "maxPartySize": 16,
-      "description": "Gold is shared by the entire party. Shops sell current-tier weapons and potions; bag items sell for 50% of sale value. Taverns recruit one random unit per block for 500 gold, up to 16 controlled units."
+      "description": "Gold is shared by the entire party. Shops sell current-tier weapons and potions; bag items sell for 50% of sale value. Taverns recruit one random unit per block for 500 gold, up to 16 controlled units.",
+      "relicStock": 2,
+      "relicMarkup": 1.25
+    },
+    "betweenBlockHeal": 0.75,
+    "combat": {
+      "followUpSpeed": 5,
+      "baseCriticalChance": 0.05,
+      "traits": {
+        "warrior": {
+          "name": "Wrath",
+          "text": "+20% crit while below half HP.",
+          "crit": 0.2
+        },
+        "archer": {
+          "name": "Deadeye",
+          "text": "+10% crit when starting the fight.",
+          "crit": 0.1
+        },
+        "knight": {
+          "name": "Charge",
+          "text": "+1 damage per 2 tiles moved this turn, up to +3.",
+          "perTiles": 2,
+          "max": 3
+        },
+        "healer": {
+          "name": "Inspire",
+          "text": "An ally you heal deals +2 damage in their next fight.",
+          "damage": 2
+        },
+        "heavyInfantry": {
+          "name": "Phalanx",
+          "text": "This unit and adjacent allies take 1 less damage.",
+          "guard": 1
+        }
+      },
+      "description": "A unit whose Speed beats the opponent by followUpSpeed or more strikes again. Traits apply to both armies."
+    },
+    "eliteEnemies": {
+      "startRound": 2,
+      "chancePerRound": 0.14,
+      "maxChance": 0.6,
+      "bountyGold": 50,
+      "affixes": {
+        "armored": {
+          "name": "Armored",
+          "text": "Takes 2 less damage.",
+          "defense": 2
+        },
+        "swift": {
+          "name": "Swift",
+          "text": "+2 Move and +4 Speed.",
+          "move": 2,
+          "speed": 4
+        },
+        "brutal": {
+          "name": "Brutal",
+          "text": "+3 damage.",
+          "damage": 3
+        },
+        "vampiric": {
+          "name": "Vampiric",
+          "text": "Heals for half the damage it deals.",
+          "lifesteal": 0.5
+        },
+        "volatile": {
+          "name": "Volatile",
+          "text": "Explodes when defeated, dealing 5 damage to adjacent units.",
+          "explode": 5
+        }
+      }
+    },
+    "reinforcements": {
+      "turn": 5,
+      "podSize": 3,
+      "line": "These students must not pass! Deploy the RANS minions",
+      "replies": [
+        "Hold the line! We can take three more.",
+        "They are bringing friends. Form up on me!",
+        "More of them? Good. I was getting bored.",
+        "Steady, everyone. Watch the east road!"
+      ]
     }
   },
   "units": {
@@ -276,7 +407,7 @@
       "moveDistance": 5,
       "attackMinRange": 1,
       "attackMaxRange": 1,
-      "speed": 10
+      "speed": 12
     },
     "archer": {
       "label": "Archer",
@@ -287,7 +418,7 @@
       "moveDistance": 6,
       "attackMinRange": 2,
       "attackMaxRange": 3,
-      "speed": 15
+      "speed": 13
     },
     "knight": {
       "label": "Knight",
@@ -298,7 +429,7 @@
       "moveDistance": 9,
       "attackMinRange": 1,
       "attackMaxRange": 1,
-      "speed": 20
+      "speed": 15
     },
     "healer": {
       "label": "Healer",
@@ -309,7 +440,7 @@
       "moveDistance": 5,
       "attackMinRange": 1,
       "attackMaxRange": 1,
-      "speed": 12,
+      "speed": 11,
       "healAmount": 8,
       "healMinRange": 1,
       "healMaxRange": 2,
@@ -324,7 +455,7 @@
       "moveDistance": 4,
       "attackMinRange": 1,
       "attackMaxRange": 1,
-      "speed": 10,
+      "speed": 8,
       "description": "Armored foot soldier. 50% more health than a Warrior; slow, disciplined melee unit."
     }
   },
@@ -423,32 +554,39 @@
     ],
     "instructors": [
       {
-        "name": "Hansen"
+        "name": "Hansen",
+        "portrait": 0
       },
       {
-        "name": "Butler"
+        "name": "Butler",
+        "portrait": 1
       },
       {
-        "name": "Stark"
+        "name": "Stark",
+        "portrait": 2
       },
       {
-        "name": "Baird"
+        "name": "Baird",
+        "portrait": 3
       },
       {
-        "name": "Hydrick"
+        "name": "Hydrick",
+        "portrait": 4
       },
       {
-        "name": "Baird Jr."
+        "name": "Baird Jr.",
+        "portrait": 5
       },
       {
-        "name": "Bulter Jr."
+        "name": "Bulter Jr.",
+        "portrait": 6
       },
       {
-        "name": "Morris"
+        "name": "Morris",
+        "portrait": 7
       }
     ],
     "randomizeStartingClasses": true,
-    "classAssignment": "shuffleStartingTypes",
     "defeatMessages": [
       "You found the opening and kept the company together. Carry that discipline forward.",
       "Patience won this field. Do not trade a sound position for a reckless charge.",
@@ -469,7 +607,7 @@
       "A clear purpose held your company together when the fighting tightened.",
       "You found the balance between bold action and a guarded line."
     ],
-    "defeatMessageSystem": "random-block-victory-king-messages"
+    "portraits": {}
   },
   "map": {
     "terrain": [
@@ -530,68 +668,23 @@
     "themes": {
       "field": {
         "label": "Field",
-        "description": "Green meadows, forests, peaks, and rivers.",
-        "colors": {
-          "grassA": "#7fb35d",
-          "grassB": "#73a957",
-          "forest": "#4f8245",
-          "mountain": "#9ca7aa",
-          "water": "#4d9bc6",
-          "grid": "rgba(28,70,37,.28)",
-          "accent": "#dbeea4"
-        }
+        "description": "Green meadows, forests, peaks, and rivers."
       },
       "ice": {
         "label": "Snow",
-        "description": "Snowfields, frosted woods, ice ridges, and frozen water.",
-        "colors": {
-          "grassA": "#dceff5",
-          "grassB": "#c7e3ec",
-          "forest": "#7ca4a1",
-          "mountain": "#afc4d2",
-          "water": "#8fc9de",
-          "grid": "rgba(48,94,118,.30)",
-          "accent": "#ffffff"
-        }
+        "description": "Snowfields, frosted woods, ice ridges, and frozen water."
       },
       "desert": {
         "label": "Desert",
-        "description": "Sun-baked sand, scrubland, sandstone cliffs, and scarce water.",
-        "colors": {
-          "grassA": "#e7c675",
-          "grassB": "#d9b563",
-          "forest": "#a8873a",
-          "mountain": "#a76f43",
-          "water": "#4999b5",
-          "grid": "rgba(112,70,25,.28)",
-          "accent": "#ffe9a6"
-        }
+        "description": "Sun-baked sand, scrubland, sandstone cliffs, and scarce water."
       },
       "swamp": {
         "label": "Swamp",
-        "description": "Murk, reeds, mossy thickets, and dark water.",
-        "colors": {
-          "grassA": "#718c55",
-          "grassB": "#607b4c",
-          "forest": "#466b50",
-          "mountain": "#697069",
-          "water": "#385e66",
-          "grid": "rgba(23,57,43,.32)",
-          "accent": "#b9cf85"
-        }
+        "description": "Murk, reeds, mossy thickets, and dark water."
       },
       "plains": {
         "label": "Plains",
-        "description": "Rolling dry grass, scattered woodland, stone ridges, and open water.",
-        "colors": {
-          "grassA": "#c8db72",
-          "grassB": "#b9ca68",
-          "forest": "#889343",
-          "mountain": "#9e8357",
-          "water": "#83b1dc",
-          "grid": "rgba(65,65,29,.26)",
-          "accent": "#f4e7a3"
-        }
+        "description": "Rolling dry grass, scattered woodland, stone ridges, and open water."
       }
     },
     "ruin": {
@@ -600,8 +693,7 @@
       "icon": "🏚️",
       "description": "A destroyed settlement. Ruins have no visit or gameplay benefits."
     },
-    "castleDefense": 2,
-    "settlementLayout": "random-per-level"
+    "castleDefense": 2
   },
   "specialItems": [
     {
@@ -2275,10 +2367,15 @@
       "tierRank": 1,
       "unlockTier": 1,
       "icon": "🍀",
-      "stats": { "criticalChance": 0.30 },
+      "stats": {
+        "criticalChance": 0.3
+      },
       "description": "A four-leaf charm that adds 30 percentage points to critical hit and heal chance while equipped.",
       "saleValue": 175,
-      "saleValues": { "buy": 175, "sell": 87 }
+      "saleValues": {
+        "buy": 175,
+        "sell": 87
+      }
     },
     {
       "id": "fortuneweavers-brooch",
@@ -2288,10 +2385,15 @@
       "tierRank": 5,
       "unlockTier": 5,
       "icon": "💎",
-      "stats": { "criticalChance": 0.45 },
+      "stats": {
+        "criticalChance": 0.45
+      },
       "description": "A later-tier relic that adds 45 percentage points to critical hit and heal chance while equipped.",
       "saleValue": 475,
-      "saleValues": { "buy": 475, "sell": 237 }
+      "saleValues": {
+        "buy": 475,
+        "sell": 237
+      }
     },
     {
       "id": "fateweavers-diadem",
@@ -2603,6 +2705,1287 @@
         "buy": 250,
         "sell": 125
       }
+    },
+    {
+      "id": "berserker-mask",
+      "name": "Berserker Mask",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "✨",
+      "stats": {
+        "damageMinBonus": 4,
+        "damageMaxBonus": 4,
+        "damageTaken": 2
+      },
+      "description": "+4 damage, but the wearer takes 2 more from every hit.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "leech-fang",
+      "name": "Leech Fang",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "icon": "✨",
+      "stats": {
+        "lifesteal": 0.3
+      },
+      "description": "The wearer heals for 30% of the damage they deal.",
+      "saleValue": 350,
+      "saleValues": {
+        "buy": 350,
+        "sell": 175
+      }
+    },
+    {
+      "id": "gamblers-die",
+      "name": "Gambler’s Die",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "✨",
+      "stats": {
+        "damageMinBonus": -2,
+        "damageMaxBonus": 6,
+        "criticalChance": 0.1
+      },
+      "description": "Damage swings from -2 to +6, with +10% critical chance.",
+      "saleValue": 200,
+      "saleValues": {
+        "buy": 200,
+        "sell": 100
+      }
+    },
+    {
+      "id": "titans-yoke",
+      "name": "Titan’s Yoke",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "✨",
+      "stats": {
+        "maxHpBonus": 10,
+        "defenseBonus": 2,
+        "moveDistanceBonus": -2
+      },
+      "description": "+10 HP and 2 less damage taken, but -2 Move.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "phoenix-feather",
+      "name": "Phoenix Feather",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "icon": "✨",
+      "stats": {
+        "revive": true
+      },
+      "description": "Once per block, a lethal hit leaves the wearer with half HP instead.",
+      "saleValue": 450,
+      "saleValues": {
+        "buy": 450,
+        "sell": 225
+      }
+    },
+    {
+      "id": "duelists-spurs",
+      "name": "Duelist’s Spurs",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "✨",
+      "stats": {
+        "speedBonus": 5
+      },
+      "description": "+5 Speed. Strike slower foes twice.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "hourglass-of-haste",
+      "name": "Hourglass of Haste",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 3,
+      "unlockTier": 3,
+      "icon": "✨",
+      "stats": {
+        "speedBonus": 4,
+        "moveDistanceBonus": 2
+      },
+      "description": "+4 Speed and +2 Move.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "snipers-monocle",
+      "name": "Sniper’s Monocle",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "icon": "✨",
+      "stats": {
+        "attackMaxRangeBonus": 1,
+        "criticalChance": 0.1
+      },
+      "description": "Archers gain +1 range and +10% critical chance.",
+      "saleValue": 350,
+      "saleValues": {
+        "buy": 350,
+        "sell": 175
+      },
+      "allowedTypes": [
+        "archer"
+      ]
+    },
+    {
+      "id": "executioners-hood",
+      "name": "Executioner’s Hood",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "icon": "✨",
+      "stats": {
+        "execute": 4
+      },
+      "description": "+4 damage against foes below half HP.",
+      "saleValue": 300,
+      "saleValues": {
+        "buy": 300,
+        "sell": 150
+      }
+    },
+    {
+      "id": "banner-of-valor",
+      "name": "Banner of Valor",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "icon": "✨",
+      "stats": {
+        "auraDamage": 2
+      },
+      "description": "Allies next to the bearer deal +2 damage.",
+      "saleValue": 350,
+      "saleValues": {
+        "buy": 350,
+        "sell": 175
+      }
+    },
+    {
+      "id": "merchants-purse",
+      "name": "Merchant’s Purse",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "✨",
+      "stats": {
+        "goldPerKill": 40
+      },
+      "description": "The wearer earns 40 gold for every foe they defeat.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "scholars-lens",
+      "name": "Scholar’s Lens",
+      "itemType": "equipment",
+      "tier": "relic",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "✨",
+      "stats": {
+        "expBonus": 0.5
+      },
+      "description": "The wearer gains 50% more EXP.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "keen-rapier",
+      "name": "Keen Rapier",
+      "itemType": "weapon",
+      "tier": "special",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "tierOffset": -1,
+        "criticalChance": 0.25
+      },
+      "description": "+25% critical chance. Its damage grows with the campaign.",
+      "saleValue": 300,
+      "saleValues": {
+        "buy": 300,
+        "sell": 150
+      }
+    },
+    {
+      "id": "twinfang-blade",
+      "name": "Twinfang Blade",
+      "itemType": "weapon",
+      "tier": "special",
+      "tierRank": 3,
+      "unlockTier": 3,
+      "weaponType": "sword",
+      "icon": "⚔️",
+      "allowedTypes": [
+        "warrior",
+        "knight"
+      ],
+      "stats": {
+        "tierOffset": -2,
+        "initiateStrikes": 1
+      },
+      "description": "Strikes twice when starting a fight. Its damage grows with the campaign.",
+      "saleValue": 450,
+      "saleValues": {
+        "buy": 450,
+        "sell": 225
+      }
+    },
+    {
+      "id": "throwing-axe",
+      "name": "Throwing Axe",
+      "itemType": "weapon",
+      "tier": "special",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "weaponType": "axe",
+      "icon": "⚔️",
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "tierOffset": -1,
+        "attackMaxRangeBonus": 1
+      },
+      "description": "Hits foes 1 or 2 tiles away. Its damage grows with the campaign.",
+      "saleValue": 300,
+      "saleValues": {
+        "buy": 300,
+        "sell": 150
+      }
+    },
+    {
+      "id": "warhammer",
+      "name": "Warhammer",
+      "itemType": "weapon",
+      "tier": "special",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "weaponType": "axe",
+      "icon": "⚔️",
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "tierOffset": 3,
+        "speedBonus": -4,
+        "pushDistance": 1
+      },
+      "description": "+3 damage and knocks foes back 1 tile, but -4 Speed. Its damage grows with the campaign.",
+      "saleValue": 350,
+      "saleValues": {
+        "buy": 350,
+        "sell": 175
+      }
+    },
+    {
+      "id": "devils-cleaver",
+      "name": "Devil’s Cleaver",
+      "itemType": "weapon",
+      "tier": "special",
+      "tierRank": 3,
+      "unlockTier": 3,
+      "weaponType": "axe",
+      "icon": "⚔️",
+      "allowedTypes": [
+        "warrior",
+        "heavyInfantry"
+      ],
+      "stats": {
+        "tierOffset": 6,
+        "selfDamage": 3
+      },
+      "description": "+6 damage, but the wielder loses 3 HP in every fight they start. Its damage grows with the campaign.",
+      "saleValue": 500,
+      "saleValues": {
+        "buy": 500,
+        "sell": 250
+      }
+    },
+    {
+      "id": "javelin",
+      "name": "Javelin",
+      "itemType": "weapon",
+      "tier": "special",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "weaponType": "lance",
+      "icon": "⚔️",
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "tierOffset": -1,
+        "attackMaxRangeBonus": 1
+      },
+      "description": "Hits foes 1 or 2 tiles away. Its damage grows with the campaign.",
+      "saleValue": 300,
+      "saleValues": {
+        "buy": 300,
+        "sell": 150
+      }
+    },
+    {
+      "id": "horsebane-pike",
+      "name": "Horsebane Pike",
+      "itemType": "weapon",
+      "tier": "special",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "weaponType": "lance",
+      "icon": "⚔️",
+      "allowedTypes": [
+        "heavyInfantry",
+        "knight"
+      ],
+      "stats": {
+        "tierOffset": 0,
+        "vsKnight": 6
+      },
+      "description": "+6 damage against Knights. Its damage grows with the campaign.",
+      "saleValue": 350,
+      "saleValues": {
+        "buy": 350,
+        "sell": 175
+      }
+    },
+    {
+      "id": "storm-longbow",
+      "name": "Storm Longbow",
+      "itemType": "weapon",
+      "tier": "special",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "weaponType": "bow",
+      "icon": "⚔️",
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "tierOffset": 0,
+        "attackMaxRangeBonus": 1
+      },
+      "description": "+1 maximum range. Its damage grows with the campaign.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "skirmishers-bow",
+      "name": "Skirmisher’s Bow",
+      "itemType": "weapon",
+      "tier": "special",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "weaponType": "bow",
+      "icon": "⚔️",
+      "allowedTypes": [
+        "archer"
+      ],
+      "stats": {
+        "tierOffset": 0,
+        "attackMinRangeBonus": -1
+      },
+      "description": "Can also hit adjacent foes, so the archer can counter in melee. Its damage grows with the campaign.",
+      "saleValue": 300,
+      "saleValues": {
+        "buy": 300,
+        "sell": 150
+      }
+    },
+    {
+      "id": "farmend-staff",
+      "name": "Farmend Staff",
+      "itemType": "weapon",
+      "tier": "special",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "weaponType": "staff",
+      "icon": "⚔️",
+      "allowedTypes": [
+        "healer"
+      ],
+      "stats": {
+        "tierOffset": 0,
+        "healRangeBonus": 3
+      },
+      "description": "Heals allies up to 3 tiles farther away. Its healing grows with the campaign.",
+      "saleValue": 300,
+      "saleValues": {
+        "buy": 300,
+        "sell": 150
+      }
+    },
+    {
+      "id": "duck-bomb",
+      "name": "Duck Bomb",
+      "itemType": "consumable",
+      "tier": "consumable",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "🧪",
+      "stats": {
+        "bombDamage": 8,
+        "bombRadius": 2
+      },
+      "description": "Quack. Deals 8 damage (+2 per weapon tier) to every enemy within 2 tiles. Uses the unit’s action.",
+      "saleValue": 150,
+      "saleValues": {
+        "buy": 150,
+        "sell": 75
+      }
+    },
+    {
+      "id": "veterans-manual",
+      "name": "Veteran’s Manual",
+      "itemType": "consumable",
+      "tier": "consumable",
+      "tierRank": 2,
+      "unlockTier": 2,
+      "icon": "🧪",
+      "stats": {
+        "levels": 1
+      },
+      "description": "The reader gains one level. Uses the unit’s action.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "wrath-brew",
+      "name": "Wrath Brew",
+      "itemType": "consumable",
+      "tier": "consumable",
+      "tierRank": 1,
+      "unlockTier": 1,
+      "icon": "🧪",
+      "stats": {
+        "blockDamage": 3
+      },
+      "description": "+3 damage for the rest of the block. Does not use the unit’s action.",
+      "saleValue": 120,
+      "saleValues": {
+        "buy": 120,
+        "sell": 60
+      }
     }
-  ]
+  ],
+  "fateCards": {
+    "draft": {
+      "options": 3,
+      "setSize": 3,
+      "rerollCost": 75,
+      "skipGold": 150,
+      "rarityWeights": {
+        "common": 60,
+        "rare": 30,
+        "epic": 12
+      },
+      "cursedChance": 0.35,
+      "ownedFamilyWeight": 1.6
+    },
+    "families": [
+      {
+        "id": "precision",
+        "name": "Precision",
+        "text": "Critical hits and long shots",
+        "set": {
+          "name": "Deadly Rhythm",
+          "text": "+10% crit, and crits deal 50% more bonus damage.",
+          "effects": [
+            {
+              "who": "all",
+              "crit": 0.1,
+              "critDamage": 0.5
+            }
+          ]
+        }
+      },
+      {
+        "id": "cavalry",
+        "name": "Cavalry",
+        "text": "Knights",
+        "set": {
+          "name": "Canto",
+          "text": "Knights may move again after attacking.",
+          "effects": [
+            {
+              "who": "knight",
+              "canto": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "vanguard",
+        "name": "Vanguard",
+        "text": "Warriors",
+        "set": {
+          "name": "Battle Trance",
+          "text": "A Warrior who defeats a foe on your turn may act again (once per turn).",
+          "effects": [
+            {
+              "who": "warrior",
+              "battleTrance": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "bulwark",
+        "name": "Bulwark",
+        "text": "Heavy Infantry and survival",
+        "set": {
+          "name": "Unbreakable",
+          "text": "Once per block, each unit survives a lethal hit with 1 HP.",
+          "effects": [
+            {
+              "who": "all",
+              "unbreakable": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "grace",
+        "name": "Grace",
+        "text": "Healers and recovery",
+        "set": {
+          "name": "Miracle",
+          "text": "Healing an ally also restores half as much to allies next to them.",
+          "effects": [
+            {
+              "who": "healer",
+              "splashHeal": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "blood",
+        "name": "Blood",
+        "text": "Kills, lifesteal, and sacrifice",
+        "set": {
+          "name": "Bloodmoon",
+          "text": "Each defeat gives that unit +1 damage for the block, up to +5.",
+          "effects": [
+            {
+              "who": "all",
+              "bloodmoon": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "fortune",
+        "name": "Fortune",
+        "text": "Gold, EXP, and luck",
+        "set": {
+          "name": "Jackpot",
+          "text": "+1 card in every draft, and the first reroll is free.",
+          "effects": [
+            {
+              "who": "run",
+              "cardOptions": 1,
+              "freeRerolls": 1
+            }
+          ]
+        }
+      }
+    ],
+    "cards": [
+      {
+        "id": "keen-edges",
+        "family": "precision",
+        "name": "Keen Edges",
+        "rarity": "common",
+        "max": 3,
+        "text": "Every unit gains +5% critical chance.",
+        "effects": [
+          {
+            "who": "all",
+            "crit": 0.05
+          }
+        ]
+      },
+      {
+        "id": "eagle-eye",
+        "family": "precision",
+        "name": "Eagle Eye",
+        "rarity": "common",
+        "max": 2,
+        "text": "Archers gain +1 damage and +10% critical chance.",
+        "effects": [
+          {
+            "who": "archer",
+            "damage": 1,
+            "crit": 0.1
+          }
+        ]
+      },
+      {
+        "id": "longshot-strings",
+        "family": "precision",
+        "name": "Longshot Strings",
+        "rarity": "rare",
+        "max": 1,
+        "text": "Archers gain +1 maximum range.",
+        "effects": [
+          {
+            "who": "archer",
+            "range": 1
+          }
+        ]
+      },
+      {
+        "id": "killing-intent",
+        "family": "precision",
+        "name": "Killing Intent",
+        "rarity": "rare",
+        "max": 2,
+        "text": "Critical hits deal 50% more bonus damage.",
+        "effects": [
+          {
+            "who": "all",
+            "critDamage": 0.5
+          }
+        ]
+      },
+      {
+        "id": "glass-cannon",
+        "family": "precision",
+        "name": "Glass Cannon",
+        "rarity": "cursed",
+        "max": 1,
+        "text": "Every unit gains +3 damage and +25% critical chance, but loses 35% of maximum HP.",
+        "effects": [
+          {
+            "who": "all",
+            "damage": 3,
+            "crit": 0.25,
+            "hpPercent": -0.35
+          }
+        ]
+      },
+      {
+        "id": "warhorse-oats",
+        "family": "cavalry",
+        "name": "Warhorse Oats",
+        "rarity": "common",
+        "max": 2,
+        "text": "Knights gain +1 Move and +3 Speed.",
+        "effects": [
+          {
+            "who": "knight",
+            "move": 1,
+            "speed": 3
+          }
+        ]
+      },
+      {
+        "id": "lance-rest",
+        "family": "cavalry",
+        "name": "Lance Rest",
+        "rarity": "rare",
+        "max": 1,
+        "text": "The Knight Charge bonus can reach +6 damage instead of +3.",
+        "effects": [
+          {
+            "who": "knight",
+            "chargeCap": 3
+          }
+        ]
+      },
+      {
+        "id": "barded-plate",
+        "family": "cavalry",
+        "name": "Barded Plate",
+        "rarity": "common",
+        "max": 2,
+        "text": "Knights gain +6 HP and take 1 less damage.",
+        "effects": [
+          {
+            "who": "knight",
+            "hp": 6,
+            "defense": 1
+          }
+        ]
+      },
+      {
+        "id": "spurred-onward",
+        "family": "cavalry",
+        "name": "Spurred Onward",
+        "rarity": "rare",
+        "max": 1,
+        "text": "Knights gain +2 damage and +1 Move.",
+        "effects": [
+          {
+            "who": "knight",
+            "damage": 2,
+            "move": 1
+          }
+        ]
+      },
+      {
+        "id": "headless-charge",
+        "family": "cavalry",
+        "name": "Headless Charge",
+        "rarity": "cursed",
+        "max": 1,
+        "text": "Knights deal +6 damage, but take 3 more from every hit.",
+        "effects": [
+          {
+            "who": "knight",
+            "damage": 6,
+            "damageTaken": 3
+          }
+        ]
+      },
+      {
+        "id": "whetstone-ritual",
+        "family": "vanguard",
+        "name": "Whetstone Ritual",
+        "rarity": "common",
+        "max": 2,
+        "text": "Warriors gain +2 damage.",
+        "effects": [
+          {
+            "who": "warrior",
+            "damage": 2
+          }
+        ]
+      },
+      {
+        "id": "blood-up",
+        "family": "vanguard",
+        "name": "Blood Up",
+        "rarity": "rare",
+        "max": 1,
+        "text": "Warriors gain +6 Speed, so they strike most foes twice.",
+        "effects": [
+          {
+            "who": "warrior",
+            "speed": 6
+          }
+        ]
+      },
+      {
+        "id": "war-paint",
+        "family": "vanguard",
+        "name": "War Paint",
+        "rarity": "common",
+        "max": 2,
+        "text": "Warriors gain +4 HP and +10% critical chance.",
+        "effects": [
+          {
+            "who": "warrior",
+            "hp": 4,
+            "crit": 0.1
+          }
+        ]
+      },
+      {
+        "id": "twin-fangs",
+        "family": "vanguard",
+        "name": "Twin Fangs",
+        "rarity": "epic",
+        "max": 1,
+        "text": "Warriors strike twice when they start a fight.",
+        "effects": [
+          {
+            "who": "warrior",
+            "initiateStrikes": 1
+          }
+        ]
+      },
+      {
+        "id": "berserkers-oath",
+        "family": "vanguard",
+        "name": "Berserker’s Oath",
+        "rarity": "cursed",
+        "max": 1,
+        "text": "Warriors deal double damage, but Healers cannot heal them.",
+        "effects": [
+          {
+            "who": "warrior",
+            "damagePercent": 1,
+            "healersBlocked": 1
+          }
+        ]
+      },
+      {
+        "id": "shield-drills",
+        "family": "bulwark",
+        "name": "Shield Drills",
+        "rarity": "common",
+        "max": 2,
+        "text": "Heavy Infantry take 2 less damage.",
+        "effects": [
+          {
+            "who": "heavyInfantry",
+            "defense": 2
+          }
+        ]
+      },
+      {
+        "id": "phalanx-training",
+        "family": "bulwark",
+        "name": "Phalanx Training",
+        "rarity": "rare",
+        "max": 1,
+        "text": "Phalanx blocks 3 damage instead of 1.",
+        "effects": [
+          {
+            "who": "heavyInfantry",
+            "phalanx": 2
+          }
+        ]
+      },
+      {
+        "id": "stonewall",
+        "family": "bulwark",
+        "name": "Stonewall",
+        "rarity": "common",
+        "max": 3,
+        "text": "Every unit gains +4 HP.",
+        "effects": [
+          {
+            "who": "all",
+            "hp": 4
+          }
+        ]
+      },
+      {
+        "id": "spiked-mail",
+        "family": "bulwark",
+        "name": "Spiked Mail",
+        "rarity": "rare",
+        "max": 1,
+        "text": "Attackers take 3 damage whenever they hit one of your units.",
+        "effects": [
+          {
+            "who": "all",
+            "thorns": 3
+          }
+        ]
+      },
+      {
+        "id": "living-fortress",
+        "family": "bulwark",
+        "name": "Living Fortress",
+        "rarity": "cursed",
+        "max": 1,
+        "text": "Heavy Infantry gain +20 HP and take 4 less damage, but lose 2 Move.",
+        "effects": [
+          {
+            "who": "heavyInfantry",
+            "hp": 20,
+            "defense": 4,
+            "move": -2
+          }
+        ]
+      },
+      {
+        "id": "blessed-thread",
+        "family": "grace",
+        "name": "Blessed Thread",
+        "rarity": "common",
+        "max": 2,
+        "text": "Healers restore +5 HP.",
+        "effects": [
+          {
+            "who": "healer",
+            "heal": 5
+          }
+        ]
+      },
+      {
+        "id": "long-reach",
+        "family": "grace",
+        "name": "Long Reach",
+        "rarity": "common",
+        "max": 1,
+        "text": "Healers can heal from 2 tiles farther away.",
+        "effects": [
+          {
+            "who": "healer",
+            "healRange": 2
+          }
+        ]
+      },
+      {
+        "id": "dawn-prayer",
+        "family": "grace",
+        "name": "Dawn Prayer",
+        "rarity": "rare",
+        "max": 2,
+        "text": "Every unit recovers 2 HP at the start of your turn.",
+        "effects": [
+          {
+            "who": "all",
+            "regen": 2
+          }
+        ]
+      },
+      {
+        "id": "battle-hymn",
+        "family": "grace",
+        "name": "Battle Hymn",
+        "rarity": "rare",
+        "max": 1,
+        "text": "Inspire grants +6 damage instead of +2.",
+        "effects": [
+          {
+            "who": "healer",
+            "inspire": 4
+          }
+        ]
+      },
+      {
+        "id": "martyrs-vow",
+        "family": "grace",
+        "name": "Martyr’s Vow",
+        "rarity": "cursed",
+        "max": 1,
+        "text": "Healers always heal to full, but lose 4 HP each time.",
+        "effects": [
+          {
+            "who": "healer",
+            "fullHeal": 1,
+            "healCost": 4
+          }
+        ]
+      },
+      {
+        "id": "red-feast",
+        "family": "blood",
+        "name": "Red Feast",
+        "rarity": "common",
+        "max": 2,
+        "text": "A unit recovers 5 HP when it defeats a foe.",
+        "effects": [
+          {
+            "who": "all",
+            "killHeal": 5
+          }
+        ]
+      },
+      {
+        "id": "vampiric-edge",
+        "family": "blood",
+        "name": "Vampiric Edge",
+        "rarity": "epic",
+        "max": 1,
+        "text": "Every unit heals for 25% of the damage it deals.",
+        "effects": [
+          {
+            "who": "all",
+            "lifesteal": 0.25
+          }
+        ]
+      },
+      {
+        "id": "executioner",
+        "family": "blood",
+        "name": "Executioner",
+        "rarity": "rare",
+        "max": 1,
+        "text": "+4 damage against foes below half HP.",
+        "effects": [
+          {
+            "who": "all",
+            "execute": 4
+          }
+        ]
+      },
+      {
+        "id": "blood-price",
+        "family": "blood",
+        "name": "Blood Price",
+        "rarity": "cursed",
+        "max": 1,
+        "text": "Every unit deals +4 damage, but loses 2 HP at the start of your turn.",
+        "effects": [
+          {
+            "who": "all",
+            "damage": 4,
+            "regen": -2
+          }
+        ]
+      },
+      {
+        "id": "crimson-pact",
+        "family": "blood",
+        "name": "Crimson Pact",
+        "rarity": "cursed",
+        "max": 1,
+        "text": "Every unit heals for 50% of the damage it deals. All other healing stops working.",
+        "effects": [
+          {
+            "who": "all",
+            "lifesteal": 0.5,
+            "healingBlocked": 1
+          }
+        ]
+      },
+      {
+        "id": "royal-stipend",
+        "family": "fortune",
+        "name": "Royal Stipend",
+        "rarity": "common",
+        "max": 2,
+        "text": "Gain 400 gold now and 100 gold after every block.",
+        "effects": [
+          {
+            "who": "run",
+            "goldPerBlock": 100
+          }
+        ],
+        "onPick": {
+          "gold": 400
+        }
+      },
+      {
+        "id": "bounty-board",
+        "family": "fortune",
+        "name": "Bounty Board",
+        "rarity": "common",
+        "max": 2,
+        "text": "Every enemy defeated pays 25 gold.",
+        "effects": [
+          {
+            "who": "run",
+            "goldPerKill": 25
+          }
+        ]
+      },
+      {
+        "id": "war-stories",
+        "family": "fortune",
+        "name": "War Stories",
+        "rarity": "common",
+        "max": 2,
+        "text": "Every unit gains 30% more EXP.",
+        "effects": [
+          {
+            "who": "all",
+            "exp": 0.3
+          }
+        ]
+      },
+      {
+        "id": "quartermaster",
+        "family": "fortune",
+        "name": "Quartermaster",
+        "rarity": "rare",
+        "max": 1,
+        "text": "Shop prices drop 30% and tavern recruits cost half.",
+        "effects": [
+          {
+            "who": "run",
+            "shopDiscount": 0.3,
+            "recruitDiscount": 0.5
+          }
+        ]
+      },
+      {
+        "id": "debt-of-honor",
+        "family": "fortune",
+        "name": "Debt of Honor",
+        "rarity": "cursed",
+        "max": 1,
+        "text": "Gain 1500 gold now. Every enemy has 15% more HP for the rest of the run.",
+        "effects": [
+          {
+            "who": "run",
+            "enemyHp": 0.15
+          }
+        ],
+        "onPick": {
+          "gold": 1500
+        }
+      },
+      {
+        "id": "hollow-crown",
+        "family": "fortune",
+        "name": "Hollow Crown",
+        "rarity": "cursed",
+        "max": 1,
+        "text": "Every unit gains 3 levels now, but can never gain EXP again.",
+        "effects": [
+          {
+            "who": "run",
+            "noExp": 1
+          }
+        ],
+        "onPick": {
+          "levels": 3
+        }
+      }
+    ]
+  },
+  "omens": {
+    "startBlock": 2,
+    "choices": 2,
+    "list": [
+      {
+        "id": "blood-moon",
+        "name": "Blood Moon",
+        "text": "Enemies deal +2 damage.",
+        "reward": "Pick two Fate Cards",
+        "rewards": {
+          "cardPicks": 2
+        },
+        "enemies": {
+          "damage": 2
+        }
+      },
+      {
+        "id": "iron-tide",
+        "name": "Iron Tide",
+        "text": "Three more enemies join the battle.",
+        "reward": "+500 gold",
+        "rewards": {
+          "gold": 500
+        },
+        "extraEnemies": 3
+      },
+      {
+        "id": "royal-guard",
+        "name": "Royal Guard",
+        "text": "Every King has 50% more HP.",
+        "reward": "Your card draft is rare or better",
+        "rewards": {
+          "rarity": "rare"
+        },
+        "kingHp": 0.5,
+        "requiresKing": true
+      },
+      {
+        "id": "long-shadows",
+        "name": "Long Shadows",
+        "text": "Enemies gain +1 Move.",
+        "reward": "+300 gold",
+        "rewards": {
+          "gold": 300
+        },
+        "enemies": {
+          "move": 1
+        }
+      },
+      {
+        "id": "forced-march",
+        "name": "Forced March",
+        "text": "Your party has -1 Move.",
+        "reward": "+50% EXP this block",
+        "rewards": {},
+        "party": {
+          "move": -1,
+          "exp": 0.5
+        }
+      },
+      {
+        "id": "duel-at-dawn",
+        "name": "Duel at Dawn",
+        "text": "Both armies gain +15% critical chance.",
+        "reward": "Choose from 5 items",
+        "rewards": {
+          "itemOptions": 5
+        },
+        "everyone": {
+          "crit": 0.15
+        }
+      },
+      {
+        "id": "famine",
+        "name": "Famine",
+        "text": "Settlements do not heal anyone.",
+        "reward": "Claim two items",
+        "rewards": {
+          "itemPicks": 2
+        },
+        "noSettlementHealing": true
+      },
+      {
+        "id": "early-horns",
+        "name": "Early Horns",
+        "text": "Royal reinforcements arrive on turn 3.",
+        "reward": "Your card draft is rare or better",
+        "rewards": {
+          "rarity": "rare"
+        },
+        "reinforcementTurn": 3,
+        "requiresKing": true
+      },
+      {
+        "id": "glass-field",
+        "name": "Glass Field",
+        "text": "Everyone deals +3 damage.",
+        "reward": "+250 gold",
+        "rewards": {
+          "gold": 250
+        },
+        "everyone": {
+          "damage": 3
+        }
+      }
+    ]
+  }
 }

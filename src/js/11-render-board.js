@@ -1,725 +1,523 @@
-/* Canvas board rendering. Extracted in Phase 3, Step 11.
- * Reads state and existing rules queries but does not update gameplay or the
- * effect queue. Input lives in 17-input.js; combat owns animation timing.
- */
+/* Canvas board: the camera, terrain layers, highlights, units, and board effects. Reads state, never changes it. */
 
-const C = document.getElementById('board'),
-  boardContext = C.getContext('2d'),
-  boardViewport = document.getElementById('boardViewport'),
-  S = 32;
-let ctx = boardContext;
+const C = document.getElementById('board'), boardViewport = document.getElementById('boardViewport'),
+  boardStage = document.getElementById('boardStage'), floatLayer = document.getElementById('floatLayer'), S = 32;
+const ctx = C.getContext('2d');
 let W = WORLD_WIDTH, H = WORLD_HEIGHT;
-let terrainCache = null;
-let boardOverview = false;
-let boardAnimFrame = 0;
-ctx.imageSmoothingEnabled = false;
+const ZOOM_LEVELS = [1, 1.5, 2, 3, 4];
+let boardZoom = 2, boardOverview = false;
+let cameraMove = null, boardDirty = true, lastPaint = 0;
+let hoverTile = null, dangerZone = false;
 
-// Map leftover 60 px layout constants onto the 32 px tile grid.
-function from60(n) {
-  return Math.max(1, Math.round(n * S / 60));
-}
+// ---- Camera ----
 
-// Resize the backing canvas; one source pixel maps to one canvas pixel.
 function sizeBattlefield(width, height) {
   W = width;
   H = height;
-  if (C.width !== W * S) C.width = W * S;
-  if (C.height !== H * S) C.height = H * S;
-  ctx.imageSmoothingEnabled = false;
+  C.width = W * S;
+  C.height = H * S;
   refreshBattlefieldView();
 }
 
-// Detail uses a whole-number 2× scale of the 32 px source so tiles stay clickable.
-function detailTileSize() {
-  return S * 2;
+function boardScale() {
+  if (!boardOverview) return boardZoom;
+  return Math.max(.5, Math.min(boardViewport.clientWidth / (W * S), boardViewport.clientHeight / (H * S)));
 }
 
-// Detail mode is pixel-perfect 2×; Overview uses the largest integer scale that fits.
+function tileSize() {
+  return S * boardScale();
+}
+
 function refreshBattlefieldView() {
-  if (boardOverview) {
-    const vw = boardViewport.clientWidth || 720;
-    const vh = boardViewport.clientHeight || 500;
-    const scale = Math.max(1, Math.floor(Math.min(vw / (W * S), vh / (H * S))) || 1);
-    C.style.width = (W * S * scale) + 'px';
-  } else {
-    C.style.width = (W * detailTileSize()) + 'px';
-  }
-  C.classList.toggle('board-overview', boardOverview);
-  updateBattlefieldSizeReadout();
+  const scale = boardScale();
+  C.style.width = boardStage.style.width = Math.floor(W * S * scale) + 'px';
+  C.style.height = boardStage.style.height = Math.floor(H * S * scale) + 'px';
+  boardStage.style.setProperty('--tile', S * scale + 'px');
+  document.getElementById('mapOverview').setAttribute('aria-pressed', String(boardOverview));
+  placeBoardPopups();
+  draw();
 }
 
-function setBattlefieldView(overview) {
-  boardOverview = overview;
+// Zoom around the middle of the view, or around the pointer when the wheel is used.
+function setBoardZoom(next, focus = null) {
+  const box = boardViewport.getBoundingClientRect(), old = tileSize();
+  const px = focus ? focus.x - box.left : box.width / 2, py = focus ? focus.y - box.top : box.height / 2;
+  const x = (boardViewport.scrollLeft + px) / old, y = (boardViewport.scrollTop + py) / old;
+  boardOverview = next === 'overview';
+  if (!boardOverview) boardZoom = next;
+  cameraMove = null;
   refreshBattlefieldView();
-  document.getElementById('mapDetail').setAttribute('aria-pressed', String(!overview));
-  document.getElementById('mapOverview').setAttribute('aria-pressed', String(overview));
-  if (overview) {
-    boardViewport.scrollLeft = 0;
-    boardViewport.scrollTop = 0;
+  boardViewport.scrollLeft = x * tileSize() - px;
+  boardViewport.scrollTop = y * tileSize() - py;
+}
+
+function stepBoardZoom(direction, focus = null) {
+  const scale = boardScale();
+  const next = direction > 0 ? ZOOM_LEVELS.find(z => z > scale + .01) : [...ZOOM_LEVELS].reverse().find(z => z < scale - .01);
+  if (next) setBoardZoom(next, focus);
+  else if (direction < 0) setBoardZoom('overview');
+}
+
+function centerBattlefield(tilePosition, smooth = true, ms = 320) {
+  const size = tileSize(), clampTo = (value, max) => clamp(value, 0, Math.max(0, max));
+  const left = clampTo((tilePosition.x + .5) * size - boardViewport.clientWidth / 2, boardStage.offsetWidth - boardViewport.clientWidth);
+  const top = clampTo((tilePosition.y + .5) * size - boardViewport.clientHeight / 2, boardStage.offsetHeight - boardViewport.clientHeight);
+  if (!smooth || prefersReducedMotion()) {
+    cameraMove = null;
+    boardViewport.scrollLeft = left;
+    boardViewport.scrollTop = top;
   } else {
-    const target = selected || inspected || alive('blue')[0];
-    if (target) centerBattlefield(target);
+    cameraMove = { from: [boardViewport.scrollLeft, boardViewport.scrollTop], to: [left, top], start: effectClock(), ms };
   }
 }
 
-// Navigate to the initial or cycled unit without moving the page or leaving Detail mode.
-function centerBattlefield(tilePosition) {
-  if (boardOverview) return;
-  const tileSize = (parseFloat(C.style.width) || W * S * 2) / W;
-  boardViewport.scrollLeft = Math.max(0, (tilePosition.x + .5) * tileSize - boardViewport.clientWidth / 2);
-  boardViewport.scrollTop = Math.max(0, (tilePosition.y + .5) * tileSize - boardViewport.clientHeight / 2);
+function stepCamera(now) {
+  if (!cameraMove) return;
+  const t = clamp((now - cameraMove.start) / cameraMove.ms, 0, 1), ease = 1 - (1 - t) ** 3;
+  boardViewport.scrollLeft = cameraMove.from[0] + (cameraMove.to[0] - cameraMove.from[0]) * ease;
+  boardViewport.scrollTop = cameraMove.from[1] + (cameraMove.to[1] - cameraMove.from[1]) * ease;
+  if (t === 1) cameraMove = null;
 }
 
-const boardTerrainSpriteNames = Object.freeze({ G: 'ground', F: 'forest', M: 'mountain', W: 'water' });
-let boardSpriteSheet = null;
-const boardBiomeSheets = new Map();
-
-// Load unit and biome atlases independently so missing artwork never blocks play.
-function loadBoardSprites(onReady) {
-  // CSS crops use the exact same URL as the canvas, including the embedded build.
-  if (BLT.spriteSheetUrl) {
-    const style = document.documentElement.style;
-    const sheetSize = BLT.spriteSheetSize;
-    style.setProperty('--weapon-atlas', 'url("' + BLT.spriteSheetUrl + '")');
-    style.setProperty('--weapon-sheet-w', sheetSize.width + 'px');
-    style.setProperty('--weapon-sheet-h', sheetSize.height + 'px');
-  }
-  loadVerifiedBoardSheet(BLT.spriteSheetUrl, BLT.spriteSheetSize, sheet => {
-    boardSpriteSheet = sheet;
-    document.documentElement.classList.add('unit-atlas-ready');
-    startBoardAnimation();
-    onReady();
-  });
-  for (const [name, url] of Object.entries(BLT.biomeUrls || {})) {
-    loadVerifiedBoardSheet(url, BLT.biomeSheetSize, sheet => {
-      boardBiomeSheets.set(name, sheet);
-      onReady();
-    });
-  }
-  startBoardAnimation();
+function tileInView({ x, y }, margin = 0) {
+  const size = tileSize(), left = boardViewport.scrollLeft, top = boardViewport.scrollTop;
+  return x * size >= left + margin * size && (x + 1) * size <= left + boardViewport.clientWidth - margin * size
+    && y * size >= top + margin * size && (y + 1) * size <= top + boardViewport.clientHeight - margin * size;
 }
 
-// Ignore an absent image, a failed request, or a sheet with incompatible dimensions.
-function loadVerifiedBoardSheet(url, size, accept) {
-  if (!url || typeof Image !== 'function') return;
-  const sheet = new Image();
-  sheet.onload = () => {
-    if (sheet.naturalWidth === size?.width && sheet.naturalHeight === size?.height) accept(sheet);
-  };
-  sheet.src = url;
-}
-
-// Draw a valid atlas frame, optionally rotated, or return false to request fallback art.
-function drawBoardFrame(frame, x, y, width, height, angle = 0, target = ctx) {
-  if (!boardSpriteSheet || !frame) return false;
-  const { x: sx, y: sy, w, h } = frame;
-  if (![sx, sy, w, h].every(Number.isInteger) || sx < 0 || sy < 0 || w <= 0 || h <= 0
-    || sx + w > boardSpriteSheet.naturalWidth || sy + h > boardSpriteSheet.naturalHeight)
-    return false;
-  if (angle) {
-    target.save();
-    target.translate(x + width / 2, y + height / 2);
-    target.rotate(angle);
-    target.drawImage(boardSpriteSheet, sx, sy, w, h, -width / 2, -height / 2, width, height);
-    target.restore();
-  } else {
-    target.drawImage(boardSpriteSheet, sx, sy, w, h, x, y, width, height);
-  }
-  return true;
-}
-
-function drawBoardSprite(key, x, y, width, height, angle = 0) {
-  return drawBoardFrame(globalThis.BLT.sprites?.[key], x, y, width, height, angle);
-}
-
-function classAnimKey(type) {
-  return type === 'heavyInfantry' ? 'heavy-infantry' : type;
-}
-
-function unitPalette(u) {
-  return u.isKing ? 'king' : u.isVip ? 'vip' : u.team;
-}
-
-function unitAttackProgress(u, now) {
-  for (const fx of combatEffects) {
-    if (fx.kind === 'lightning' || now - fx.start < 0 || now - fx.start >= fx.duration) continue;
-    if (Math.floor(fx.sx / S) === u.x && Math.floor(fx.sy / S) === u.y)
-      return (now - fx.start) / fx.duration;
-  }
-  return null;
-}
-
-function unitAnimations(u) {
-  const variants = globalThis.BLT.unitAnims?.[classAnimKey(u.type)];
-  return variants?.[unitPalette(u)] || variants?.[u.team];
-}
-
-function unitIdleFrames(u) {
-  return unitAnimations(u)?.idle;
-}
-
-function unitAnimFrame(u, now) {
-  const anims = unitAnimations(u);
-  if (!anims) return null;
-  const attacking = unitAttackProgress(u, now);
-  if (attacking != null && anims.attack?.length)
-    return anims.attack[Math.min(anims.attack.length - 1, Math.floor(attacking * anims.attack.length))];
-  // Use the spent frame only after actions are exhausted. A unit that can still act
-  // keeps its palette and idle bob, including the VIP’s green and Crown bonus actions.
-  if (u.hasPerformedAction && !bonusActionAvailable(u)) return anims.wait || anims.idle?.[0];
-  const idle = anims.idle;
-  if (!idle?.length) return null;
-  return idle[Math.floor(now / 220) % idle.length];
-}
-
-function startBoardAnimation() {
-  if (boardAnimFrame || typeof requestAnimationFrame !== 'function') return;
-  const tick = now => {
-    boardAnimFrame = requestAnimationFrame(tick);
-    if (mapLayout) draw(now);
-  };
-  boardAnimFrame = requestAnimationFrame(tick);
-}
-
-// Paint terrain, movement and target highlights, living units, selection, and combat effects.
-function draw(now) {
-  now = now ?? effectClock();
-  ctx.clearRect(0, 0, C.width, C.height);
-  const theme = themeKey();
-  const biome = boardBiomeSheets.get(theme === 'ice' ? 'snow' : theme);
-  paintBattlefieldTerrain(theme, biome);
-  // Paint complete terrain first, then structures. A 2×2 structure can overlap tiles
-  // in another row, but it must never hide a unit or another site's anchor marker.
-  const sites = mapSites().filter(site => mapInBounds(site.x, site.y))
-    .sort((a, b) => a.y - b.y || a.x - b.x);
-  for (const site of sites) drawSettlementArt(site, biome);
-  for (const site of sites) drawSettlementAnchor(site, biome);
-  if (selected && !selected.dead) {
-    for (const [x, y] of reachable) {
-      ctx.fillStyle = 'rgba(255,214,77,.45)';
-      ctx.fillRect(x * S + 2, y * S + 2, S - 4, S - 4);
-    }
-    if (chainLightningMode) {
-      ctx.fillStyle = 'rgba(106,198,255,.64)';
-      for (const enemy of chainLightningTargets(selected)) {
-        ctx.fillRect(enemy.x * S + 2, enemy.y * S + 2, S - 4, S - 4);
-      }
-    } else if (grapnelMode) {
-      for (const enemy of grapnelTargets(selected)) {
-        ctx.fillStyle = 'rgba(255,157,87,.64)';
-        ctx.fillRect(enemy.x * S + 2, enemy.y * S + 2, S - 4, S - 4);
-      }
-    } else if (mirrorstepMode) {
-      for (const ally of mirrorstepTargets(selected)) {
-        ctx.fillStyle = 'rgba(186,128,255,.65)';
-        ctx.fillRect(ally.x * S + 2, ally.y * S + 2, S - 4, S - 4);
-      }
-    } else if (healingMode) {
-      for (const friend of woundedAlliesInHealRange(selected)) {
-        ctx.fillStyle = 'rgba(76,219,194,.45)';
-        ctx.fillRect(friend.x * S + 2, friend.y * S + 2, S - 4, S - 4);
-      }
-    } else {
-      for (const e of enemiesInRange(selected)) {
-        ctx.fillStyle = 'rgba(255,78,67,.34)';
-        ctx.fillRect(e.x * S + 2, e.y * S + 2, S - 4, S - 4);
-      }
-    }
-  }
-  for (const u of units)
-    if (!u.dead)
-      drawUnit(u, now);
-  drawCombatEffects(now);
-  drawMiniMap(theme, sites);
-}
-
-// Cache the terrain and grid between frames so combat effects don't repaint the whole board.
-function paintBattlefieldTerrain(theme, biome) {
-  const rows = terrain();
-  if (!terrainCache || terrainCache.rows !== rows || terrainCache.theme !== theme || terrainCache.biome !== biome
-    || terrainCache.fallbackSheet !== boardSpriteSheet || terrainCache.level !== level) {
-    const canvas = terrainCache?.canvas || document.createElement('canvas');
-    canvas.width = C.width;
-    canvas.height = C.height;
-    ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
-    try {
-      drawBattlefieldTerrain(theme, biome);
-    } finally {
-      ctx = boardContext;
-    }
-    terrainCache = { canvas, rows, theme, biome, fallbackSheet: boardSpriteSheet, level };
-  }
-  ctx.drawImage(terrainCache.canvas, 0, 0);
-}
-
-// Render the layered terrain once per active map and art set.
-function drawBattlefieldTerrain(theme, biome) {
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) drawTile(x, y, theme, biome);
-  }
-  if (biome) drawMountainMasses(biome);
-  ctx.strokeStyle = themeColor('grid', 'rgba(28,70,37,.28)');
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = 0; x <= W; x++) {
-    ctx.moveTo(x * S + .5, 0);
-    ctx.lineTo(x * S + .5, H * S);
-  }
-  for (let y = 0; y <= H; y++) {
-    ctx.moveTo(0, y * S + .5);
-    ctx.lineTo(W * S, y * S + .5);
-  }
-  ctx.stroke();
-}
-
-// Paint the bridge deck and rails over a water tile.
-function drawRiverBridge(px, py) {
-  const deckY = py + from60(20);
-  ctx.fillStyle = '#35283a';
-  ctx.fillRect(px, deckY - 1, S, from60(27));
-  ctx.fillStyle = '#ba8b52';
-  ctx.fillRect(px, deckY + 1, S, from60(18));
-  for (let x = from60(6); x < S; x += from60(8)) {
-    ctx.fillStyle = '#8e5f3b';
-    ctx.fillRect(px + x, deckY + 1, 1, from60(18));
-    ctx.fillStyle = '#d6aa70';
-    ctx.fillRect(px + x - 1, deckY + 1, 1, from60(18));
-  }
-  ctx.fillStyle = '#724c36';
-  ctx.fillRect(px, deckY, S, 2);
-  ctx.fillRect(px, deckY + from60(19), S, 2);
-  ctx.fillStyle = '#f1d186';
-  for (const x of [2, S - 4]) {
-    ctx.fillRect(px + x, deckY - 1, 2, 2);
-    ctx.fillRect(px + x, deckY + from60(19), 2, 2);
-  }
-}
+// ---- Terrain ----
 
 // Pick a reproducible art variant without consuming a gameplay random roll.
 function biomeVariant(x, y, count, salt = 0) {
-  const seed = Math.imul(x + 19, 73856093) ^ Math.imul(y + 23, 19349663)
-    ^ Math.imul(level + salt + 1, 83492791);
+  const seed = Math.imul(x + 19, 73856093) ^ Math.imul(y + 23, 19349663) ^ Math.imul(level + salt + 1, 83492791);
   return ((seed ^ (seed >>> 13)) >>> 0) % count;
 }
 
-// Blit one source rectangle or one of its variants with nearest-neighbor scaling.
-function drawBiomeFrame(sheet, name, x, y, width, height, variant = 0) {
-  const entry = BLT.biomeFrames?.[name];
-  if (!sheet || !entry) return false;
-  const frame = Array.isArray(entry[0]) ? entry[variant] : entry;
-  if (!frame) return false;
-  ctx.drawImage(sheet, ...frame, x, y, width, height);
-  return true;
+function drawTileArt(target, sheet, name, x, y, variant = 0) {
+  const entry = BLT.art.tiles.frames[name], frame = Array.isArray(entry?.[0]) ? entry[variant % entry.length] : entry;
+  if (frame && sheet) target.drawImage(sheet, ...frame, x, y, frame[2], frame[3]);
 }
 
-// Cover the tile with ground or water, then add its forest, mountain, or bridge overlay.
-function drawBiomeTerrain(sheet, code, x, y, theme) {
-  const px = x * S, py = y * S;
-  const water = code === 'B' || code === 'W';
-  const ground = water ? 'water' : 'ground';
-  let variant;
-  if (!water && theme === 'desert') {
-    // Clean sand takes nine of twelve slots; a few rippled tiles break up the open dunes.
-    const roll = biomeVariant(x, y, 12);
-    variant = roll < 9 ? 0 : roll - 8;
-  } else {
-    variant = biomeVariant(x, y, water ? 3 : 4);
+let terrainLayers = null;
+
+// Land never changes during a block, so paint it once per water frame and reuse the result.
+function terrainLayer(frame) {
+  const rows = terrain(), sheet = artImage('tiles/' + biomeArt() + '.png');
+  if (terrainLayers?.rows !== rows || terrainLayers.sheet !== sheet || terrainLayers.grid !== gamePrefs.grid) {
+    terrainLayers = { rows, sheet, grid: gamePrefs.grid, frames: [] };
   }
-  if (!drawBiomeFrame(sheet, ground, px, py, S, S, variant)) return false;
-  if (code === 'F') drawBiomeFrame(sheet, 'forest', px, py, S, S, biomeVariant(x, y, 2, 11));
-  if (code === 'B') {
-    const waterAt = (cx, cy) => mapInBounds(cx, cy) && ['W', 'B'].includes(tile(cx, cy));
-    const eastWest = Number(waterAt(x - 1, y)) + Number(waterAt(x + 1, y));
-    const northSouth = Number(waterAt(x, y - 1)) + Number(waterAt(x, y + 1));
-    drawBiomeFrame(sheet, eastWest > northSouth ? 'bridge-ns' : 'bridge-ew', px, py, S, S);
-  }
-  return true;
+  return terrainLayers.frames[frame] ||= paintTerrain(sheet, frame);
 }
 
-// Plan mountain sprites once per terrain array; their footprints consist only of mountain rules tiles.
-const mountainPlans = new WeakMap();
-function planMountainMasses(rows) {
-  const prior = mountainPlans.get(rows);
-  if (prior) return prior;
-  const cells = new Set(), art = [];
-  const key = (x, y) => y * rows[0].length + x;
-  for (const w of [3, 2]) {
-    for (let y = 0; y < rows.length - 1; y++) {
-      for (let x = 0; x <= rows[0].length - w; x++) {
-        const covered = [];
-        for (let yy = y; yy <= y + 1; yy++) {
-          for (let xx = x; xx < x + w; xx++) {
-            if (rows[yy][xx] === 'M' && !cells.has(key(xx, yy))) covered.push(key(xx, yy));
-          }
-        }
-        if (covered.length !== w * 2) continue;
-        covered.forEach(i => cells.add(i));
-        art.push({ x, y, w, h: 2, frame: w === 3 ? 'mountain-range' : 'mountain-massif' });
-      }
-    }
-  }
-  for (let y = 0; y < rows.length; y++) {
-    for (let x = 0; x < rows[y].length; x++) {
-      if (rows[y][x] !== 'M' || cells.has(key(x, y))) continue;
-      const near = mapSteps.some(([dx, dy]) => rows[y + dy]?.[x + dx] === 'M');
-      art.push({ x, y, w: 1, h: 1, frame: 'mountain', variant: near ? 2 : 0 });
-    }
-  }
-  mountainPlans.set(rows, art);
-  return art;
-}
-
-// Put the broad bedrock down first to join neighboring mountains, then paint the peak and ridge art.
-function drawMountainMasses(sheet) {
-  const rows = terrain();
-  ctx.fillStyle = 'rgba(61,50,59,.27)';
+function paintTerrain(sheet, waterFrame) {
+  const canvas = document.createElement('canvas'), target = canvas.getContext('2d');
+  canvas.width = C.width;
+  canvas.height = C.height;
+  const wet = (x, y) => !mapInBounds(x, y) || tile(x, y) === 'W' || tile(x, y) === 'B';
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      if (rows[y]?.[x] !== 'M') continue;
-      const l = rows[y][x - 1] === 'M' ? 0 : 2, t = rows[y - 1]?.[x] === 'M' ? 0 : 2;
-      const r = rows[y][x + 1] === 'M' ? 0 : 2, b = rows[y + 1]?.[x] === 'M' ? 0 : 1;
-      ctx.fillRect(x * S + l, y * S + t, S - l - r, S - t - b);
+      const code = tile(x, y), px = x * S, py = y * S;
+      if (code === 'W' || code === 'B') {
+        drawTileArt(target, sheet, 'water', px, py, waterFrame);
+        const sides = [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([dx, dy]) => !wet(x + dx, y + dy));
+        sides.forEach((land, i) => { if (land) drawTileArt(target, sheet, 'shore', px, py, i); });
+        [[1, -1], [1, 1], [-1, 1], [-1, -1]].forEach(([dx, dy], i) => {
+          if (!wet(x + dx, y + dy) && !sides[i] && !sides[(i + 1) % 4]) drawTileArt(target, sheet, 'shore-corner', px, py, i);
+        });
+        if (code === 'B') {
+          const across = Number(wet(x, y - 1)) + Number(wet(x, y + 1)) >= Number(wet(x - 1, y)) + Number(wet(x + 1, y));
+          drawTileArt(target, sheet, across ? 'bridge-ew' : 'bridge-ns', px, py);
+        }
+        continue;
+      }
+      drawTileArt(target, sheet, 'ground', px, py, biomeVariant(x, y, 6));
+      if (code === 'F') drawTileArt(target, sheet, 'forest', px, py, biomeVariant(x, y, 4, 11));
+      else if (code === 'G' && !siteAt(x, y)) {
+        const roll = biomeVariant(x, y, 100, 5);
+        if (roll < 11) drawTileArt(target, sheet, 'decor', px, py, roll);
+        else if (roll < 14) drawTileArt(target, sheet, 'shrub', px, py, roll);
+      }
     }
   }
-  for (const p of planMountainMasses(rows)) {
-    drawBiomeFrame(sheet, p.frame, p.x * S, p.y * S, p.w * S, p.h * S, p.variant);
+  drawMountains(target, sheet);
+  if (gamePrefs.grid) {
+    target.fillStyle = 'rgba(16,24,44,.14)';
+    for (let x = 1; x < W; x++) target.fillRect(x * S, 0, 1, H * S);
+    for (let y = 1; y < H; y++) target.fillRect(0, y * S, W * S, 1);
+  }
+  return canvas;
+}
+
+// Cover mountain tiles with the largest silhouettes that fit, then fill gaps with single peaks.
+function drawMountains(target, sheet) {
+  const covered = new Set(), key = (x, y) => y * W + x, art = [];
+  for (const [w, frame] of [[3, 'mountain-range'], [2, 'mountain-massif']]) {
+    for (let y = 0; y < H - 1; y++) {
+      for (let x = 0; x <= W - w; x++) {
+        const cells = [];
+        for (let yy = y; yy <= y + 1; yy++) for (let xx = x; xx < x + w; xx++) if (tile(xx, yy) === 'M' && !covered.has(key(xx, yy))) cells.push(key(xx, yy));
+        if (cells.length !== w * 2) continue;
+        cells.forEach(cell => covered.add(cell));
+        art.push({ frame, x, y, bottom: y + 1 });
+      }
+    }
+  }
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (tile(x, y) === 'M' && !covered.has(key(x, y))) art.push({ frame: 'mountain', x, y, bottom: y, variant: biomeVariant(x, y, 3, 7) });
+    }
+  }
+  art.sort((a, b) => a.bottom - b.bottom);
+  for (const p of art) drawTileArt(target, sheet, p.frame, p.x * S, p.y * S, p.variant);
+}
+
+// Large buildings overhang their neighbors but still occupy one tile.
+function drawSite(site, sheet, now) {
+  const px = site.x * S, py = site.y * S, seen = visited.has(siteKey(site));
+  if (isDestroyed(site)) return drawTileArt(ctx, sheet, 'ruin', px, py);
+  if (site.kind === 'beacon') {
+    const lit = (blockState.lit || []).includes(site.id);
+    return drawTileArt(ctx, sheet, lit ? 'beacon-lit' : 'beacon', px, py, Math.floor(now / 180));
+  }
+  if (isLargeSettlement(site.kind)) drawTileArt(ctx, sheet, site.kind, px - S / 2, py - S);
+  else drawTileArt(ctx, sheet, ['shop', 'tavern', 'crate'].includes(site.kind) ? site.kind : 'town', px, py);
+  if ((blockState.banners || []).includes(site.id)) drawTileArt(ctx, sheet, 'banner', px + 10, py - 14);
+  else if (canVisitSite(site) || site.kind === 'crate' || site.kind === 'stronghold' && !blockState.strongholdCaptured) {
+    // A bouncing marker shows places that still have something to give.
+    const bob = Math.round(Math.sin(now / 260) * 1.5) - (isLargeSettlement(site.kind) ? 38 : 8);
+    ctx.fillStyle = '#241a10';
+    ctx.fillRect(px + 13, py + bob, 6, 6);
+    ctx.fillStyle = '#ffd860';
+    ctx.fillRect(px + 14, py + bob + 1, 4, 4);
+    ctx.fillStyle = '#fff8c8';
+    ctx.fillRect(px + 14, py + bob + 1, 2, 2);
+  } else if (seen) {
+    ctx.fillStyle = 'rgba(20,24,44,.6)';
+    ctx.fillRect(px + 13, py + 2, 6, 3);
   }
 }
 
-// Paint one terrain cell before the shared mountain, grid, and settlement layers.
-function drawTile(x, y, theme, biome) {
-  const code = tile(x, y);
-  if (!drawBiomeTerrain(biome, code, x, y, theme)) drawLegacyTerrain(code, x, y, theme);
+// ---- Highlights ----
+
+const TILE_COLORS = Object.freeze({
+  move: ['rgba(48,104,255,.52)', 'rgba(190,220,255,.9)'], attack: ['rgba(238,36,70,.60)', 'rgba(255,180,176,.9)'],
+  heal: ['rgba(48,200,120,.42)', 'rgba(176,255,206,.85)'], magic: ['rgba(160,96,255,.46)', 'rgba(226,196,255,.9)'],
+  danger: ['rgba(190,28,92,.26)', 'rgba(255,120,150,.32)'], foeMove: ['rgba(255,140,60,.32)', 'rgba(255,206,150,.55)']
+});
+
+function paintTile(x, y, kind, glow = 1) {
+  const [fill, edge] = TILE_COLORS[kind], px = x * S, py = y * S;
+  ctx.globalAlpha = glow;
+  ctx.fillStyle = fill;
+  ctx.fillRect(px + 1, py + 1, S - 2, S - 2);
+  ctx.fillStyle = edge;
+  ctx.fillRect(px + 1, py + 1, S - 2, 1);
+  ctx.fillRect(px + 1, py + 1, 1, S - 2);
+  ctx.globalAlpha = 1;
 }
 
-// Retain the previous atlas and drawn fallback for old themes or missing biome files.
-function drawLegacyTerrain(code, x, y, tk) {
-  const bridge = code === 'B';
-  const t = bridge ? 'W' : code, px = x * S, py = y * S;
-  let base = t === 'F' ? themeColor('forest', '#4f8245') : t === 'M' ? themeColor('mountain', '#9ca7aa')
-    : t === 'W' ? themeColor('water', '#4d9bc6') : ((x + y) % 2 ? themeColor('grassB', '#73a957')
-      : themeColor('grassA', '#7fb35d'));
-  let textured = drawBoardSprite('terrain-' + tk + '-' + boardTerrainSpriteNames[t], px, py, S, S);
-  if (!textured) {
-    ctx.fillStyle = base;
-    ctx.fillRect(px, py, S, S);
-  }
-  if (!textured && t === 'G') {
-    if (tk === 'ice') {
-      ctx.fillStyle = 'rgba(255,255,255,.58)';
-      for (let i = 0; i < 4; i++)
-        ctx.fillRect(px + 8 + (i * 13), py + 12 + ((i * 17) % 33), 2, 2);
-    } else if (tk === 'desert') {
-      ctx.fillStyle = 'rgba(117,75,28,.28)';
-      for (let i = 0; i < 4; i++)
-        ctx.fillRect(px + 7 + (i * 14), py + 13 + ((i * 11) % 34), 2, 2);
-    } else if (tk === 'swamp') {
-      ctx.fillStyle = 'rgba(205,225,139,.25)';
-      ctx.beginPath();
-      ctx.arc(px + 17, py + 21, 3, 0, Math.PI * 2);
-      ctx.arc(px + 43, py + 39, 2, 0, Math.PI * 2);
-      ctx.fill();
+// Tiles a unit could strike (or heal) after moving anywhere in the list, as "x,y" keys.
+function threatTiles(u, spots) {
+  const healer = isHealer(u), tiles = new Set();
+  const near = healer ? Number(stat(u.type).healMinRange ?? 1) : effectiveMinRange(u), far = healer ? effectiveHealRange(u) : effectiveMaxRange(u);
+  for (const [sx, sy] of spots) {
+    for (let dy = -far; dy <= far; dy++) {
+      const left = far - Math.abs(dy);
+      for (let dx = -left; dx <= left; dx++) {
+        if (Math.abs(dx) + Math.abs(dy) >= near && mapInBounds(sx + dx, sy + dy)) tiles.add((sx + dx) + ',' + (sy + dy));
+      }
     }
   }
-  if (!textured && t === 'F') {
-    ctx.font = '34px serif';
-    ctx.fillText(tk === 'ice' ? '♠' : tk === 'desert' ? '♣' : tk === 'swamp' ? '♣' : '🌲', px + 12, py + 41);
-    if (tk === 'ice') {
-      ctx.fillStyle = 'rgba(255,255,255,.65)';
-      ctx.fillRect(px + 12, py + 13, 35, 3);
-    }
-    if (tk === 'desert') {
-      ctx.fillStyle = 'rgba(242,221,139,.55)';
-      ctx.fillRect(px + 9, py + 45, 40, 2);
-    }
-    if (tk === 'swamp') {
-      ctx.strokeStyle = 'rgba(211,227,132,.6)';
-      ctx.beginPath();
-      ctx.moveTo(px + 12, py + 47);
-      ctx.lineTo(px + 16, py + 28);
-      ctx.moveTo(px + 23, py + 47);
-      ctx.lineTo(px + 28, py + 26);
-      ctx.moveTo(px + 39, py + 47);
-      ctx.lineTo(px + 43, py + 31);
-      ctx.stroke();
-    }
+  return tiles;
+}
+
+let rangeCache = { key: '', value: null }, dangerCache = { key: '', value: null };
+
+function boardKey() {
+  return units.map(u => u.dead ? '' : u.id + ':' + u.x + ',' + u.y + ',' + (u.equipment?.id || '') + (u.weapon?.id || '')).join('|');
+}
+
+// Movement and reach of the unit in focus: the selected ally or an inspected enemy.
+function focusRanges() {
+  const u = selected || (inspected?.team === 'red' && !inspected.dead && playerPhase ? inspected : null);
+  if (!u || targeting || actionUnit || unitMotions.size) return null;
+  const spots = selected ? reachable : null, key = u.id + (selected ? 's' : 'i') + (spots?.length ?? '') + boardKey();
+  if (rangeCache.key !== key) {
+    const moves = spots || getReach(u), strikes = selected && !canUnitAct(u) ? new Set() : threatTiles(u, [[u.x, u.y], ...moves]);
+    const own = new Set([u.x + ',' + u.y, ...moves.map(p => p.join(','))]);
+    rangeCache = { key, value: { u, moves, strikes: [...strikes].filter(k => !own.has(k)).map(k => k.split(',').map(Number)) } };
   }
-  if (!textured && t === 'M') {
-    ctx.fillStyle = tk === 'desert' ? '#7e4f30' : tk === 'ice' ? '#eaf7ff' : '#788283';
+  return rangeCache.value;
+}
+
+function dangerTiles() {
+  const key = boardKey();
+  if (dangerCache.key !== key) {
+    const tiles = new Set();
+    for (const foe of alive('red').filter(u => !isHealer(u))) for (const k of threatTiles(foe, [[foe.x, foe.y], ...getReach(foe)])) tiles.add(k);
+    dangerCache = { key, value: [...tiles].map(k => k.split(',').map(Number)) };
+  }
+  return dangerCache.value;
+}
+
+function drawHighlights(now) {
+  const glow = .82 + Math.sin(now / 320) * .14;
+  if (blockState.storm?.length) {
+    const sheet = artImage('tiles/' + biomeArt() + '.png');
+    ctx.globalAlpha = .62 + Math.sin(now / 170) * .3;
+    for (const [x, y] of blockState.storm) drawTileArt(ctx, sheet, 'rune', x * S, y * S);
+    ctx.globalAlpha = 1;
+  }
+  if (dangerZone) for (const [x, y] of dangerTiles()) paintTile(x, y, 'danger');
+  const focus = focusRanges();
+  if (focus) {
+    const friendly = focus.u.team === 'blue';
+    for (const [x, y] of focus.moves) paintTile(x, y, friendly ? 'move' : 'foeMove', glow);
+    for (const [x, y] of focus.strikes) paintTile(x, y, isHealer(focus.u) ? 'heal' : 'attack', glow * .9);
+  }
+  if (targeting) for (const u of targeting.targets) paintTile(u.x, u.y, targeting.color, glow + .1);
+}
+
+// Preview the walk to the tile under the cursor.
+function drawPathArrow() {
+  if (!hoverTile || !selected || targeting || actionUnit || !reachable.some(p => p[0] === hoverTile.x && p[1] === hoverTile.y)) return;
+  const path = movePath(selected, hoverTile.x, hoverTile.y).map(p => [p.x * S + S / 2, p.y * S + S / 2]);
+  if (path.length < 2) return;
+  const [tx, ty] = path[path.length - 1], [bx, by] = path[path.length - 2], ux = Math.sign(tx - bx), uy = Math.sign(ty - by);
+  for (const [color, width, grow] of [['#5a3408', 9, 2], ['#ffc83c', 5, 0]]) {
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.lineWidth = width;
     ctx.beginPath();
-    ctx.moveTo(px + 8, py + 50);
-    ctx.lineTo(px + 29, py + 12);
-    ctx.lineTo(px + 52, py + 50);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = tk === 'ice' ? '#fff' : tk === 'desert' ? '#d49d59' : '#d7e0e1';
+    path.forEach(([x, y], i) => i ? ctx.lineTo(i === path.length - 1 ? x - ux * 6 : x, i === path.length - 1 ? y - uy * 6 : y) : ctx.moveTo(x, y));
+    ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(px + 29, py + 12);
-    ctx.lineTo(px + 35, py + 23);
-    ctx.lineTo(px + 27, py + 22);
-    ctx.lineTo(px + 22, py + 29);
-    ctx.closePath();
+    ctx.moveTo(tx + ux * (9 + grow), ty + uy * (9 + grow));
+    ctx.lineTo(tx - ux * (5 + grow) - uy * (9 + grow), ty - uy * (5 + grow) + ux * (9 + grow));
+    ctx.lineTo(tx - ux * (5 + grow) + uy * (9 + grow), ty - uy * (5 + grow) - ux * (9 + grow));
     ctx.fill();
   }
-  if (!textured && t === 'W') {
-    ctx.strokeStyle = tk === 'ice' ? 'rgba(255,255,255,.78)' : tk === 'swamp' ? 'rgba(168,213,169,.38)'
-      : 'rgba(255,255,255,.45)';
-    ctx.lineWidth = 2;
-    if (tk === 'ice') {
-      ctx.beginPath();
-      ctx.moveTo(px + 8, py + 16);
-      ctx.lineTo(px + 24, py + 27);
-      ctx.lineTo(px + 18, py + 39);
-      ctx.lineTo(px + 42, py + 46);
-      ctx.moveTo(px + 48, py + 10);
-      ctx.lineTo(px + 38, py + 23);
-      ctx.lineTo(px + 52, py + 32);
-      ctx.stroke();
-    } else {
-      for (let i = 0; i < 3; i++) {
+}
+
+function drawCursor(now) {
+  if (!hoverTile || locked) return;
+  const px = hoverTile.x * S, py = hoverTile.y * S, out = Math.floor(now / 300) % 2;
+  for (const [color, w] of [['#20160a', 4], ['#ffe9a0', 2]]) {
+    ctx.fillStyle = color;
+    const o = 4 - w, a = o - 1 - out, b = S - o + 1 + out;
+    for (const [cx, cy, sx, sy] of [[a, a, 1, 1], [b, a, -1, 1], [a, b, 1, -1], [b, b, -1, -1]]) {
+      ctx.fillRect(px + (sx > 0 ? cx : cx - 9 + o), py + (sy > 0 ? cy : cy - w), 9 - o, w);
+      ctx.fillRect(px + (sx > 0 ? cx : cx - w), py + (sy > 0 ? cy : cy - 9 + o), w, 9 - o);
+    }
+  }
+}
+
+// ---- Units ----
+
+function unitPose(u, now, walking) {
+  const { states } = BLT.art.units, act = boardEffects.find(fx => fx.kind === 'act' && fx.id === u.id && now >= fx.start && now < fx.start + fx.duration);
+  if (walking) return states.walk[Math.floor(now / 90) % states.walk.length];
+  if (act) return states.attack[Math.min(states.attack.length - 1, Math.floor((now - act.start) / act.duration * states.attack.length))];
+  if (u.team === 'blue' && playerPhase && !locked && !unitReady(u)) return states.wait[0];
+  return states.idle[Math.floor(now / 260 + (nameHash(u.id) % 4)) % states.idle.length];
+}
+
+function drawUnitSprite(u, x, y, pose, target = ctx) {
+  const sheet = artImage('units.png'), { w, h, padX, padY } = BLT.art.units;
+  if (!sheet) return;
+  target.save();
+  target.translate(Math.round(x * S) + S / 2, Math.round(y * S));
+  if (facingOf(u) < 0) target.scale(-1, 1);
+  target.drawImage(sheet, pose * w, unitSheetRow(u) * h, w, h, -S / 2 - padX, -padY, w, h);
+  target.restore();
+}
+
+// Advantage against the selected unit is worth knowing before you commit.
+function matchupMark(u) {
+  if (!selected || selected.dead || selected === u || u.team === selected.team || isHealer(selected)) return null;
+  const { state } = triangleResult(selected, u);
+  return state === 'neutral' ? null : state;
+}
+
+function drawUnit(u, now) {
+  const { x, y, walking } = unitDisplay(u, now), px = Math.round(x * S), py = Math.round(y * S);
+  ctx.fillStyle = 'rgba(14,20,36,.32)';
+  ctx.beginPath();
+  ctx.ellipse(px + S / 2, py + S - 3, u.type === 'knight' ? 13 : 9, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (isIllusion(u)) ctx.globalAlpha = .62;
+  drawUnitSprite(u, x, y, unitPose(u, now, walking));
+  ctx.globalAlpha = 1;
+  if (walking) return;
+  const icons = artImage('icons.png'), glyph = BLT.art.icons.frames['glyph-' + weaponType(u.weapon)];
+  if (icons && glyph) ctx.drawImage(icons, glyph[0], glyph[1], 9, 9, px, py + S - 8, 9, 9);
+  const share = clamp(u.hp / maxHitPoints(u), 0, 1), barX = px + 10, barY = py + S - 3;
+  ctx.fillStyle = '#141020';
+  ctx.fillRect(barX, barY - 1, 21, 4);
+  ctx.fillStyle = share > .5 ? '#4cd860' : share > .25 ? '#f4c030' : '#f04848';
+  ctx.fillRect(barX + 1, barY, Math.max(1, Math.round(19 * share)), 2);
+  drawUnitMarks(u, px, py, now);
+}
+
+// Small corner marks: escorts, captains, elites, illusions, buffs, and the weapon triangle.
+function drawUnitMarks(u, px, py, now) {
+  const diamond = (x, y, color) => {
+    ctx.fillStyle = '#141020';
+    ctx.fillRect(x, y + 2, 7, 3);
+    ctx.fillRect(x + 1, y + 1, 5, 5);
+    ctx.fillRect(x + 2, y, 3, 7);
+    ctx.fillStyle = color;
+    ctx.fillRect(x + 1, y + 2, 5, 3);
+    ctx.fillRect(x + 2, y + 1, 3, 5);
+  };
+  if (u.isVip) diamond(px + 24, py + 1, '#7cf09c');
+  else if (u.captain) diamond(px + 24, py + 1, '#ffb030');
+  else if (u.affix) diamond(px + 24, py + 1, '#e070ff');
+  else if (isIllusion(u)) diamond(px + 24, py + 1, '#c8a8ff');
+  if (u.inspired || u.momentum || u.blockDamage) {
+    const lift = Math.floor(now / 240) % 3;
+    ctx.fillStyle = '#7c1c08';
+    ctx.fillRect(px + 1, py + 4 - lift, 7, 7);
+    ctx.fillStyle = '#ffa83c';
+    ctx.fillRect(px + 4, py + 5 - lift, 1, 5);
+    ctx.fillRect(px + 3, py + 6 - lift, 3, 1);
+    ctx.fillRect(px + 2, py + 7 - lift, 5, 1);
+  }
+  const mark = matchupMark(u);
+  if (mark) {
+    const up = mark === 'advantage', bob = Math.floor(now / 220) % 2, x = px + 12, y = py - 7 - bob;
+    for (const [grow, color] of [[1, '#141020'], [0, up ? '#5cf078' : '#ff5c5c']]) {
+      ctx.fillStyle = color;
+      for (let i = 0; i < 4; i++) ctx.fillRect(x + 3 - i - grow + (up ? 0 : 0), y + (up ? i : 6 - i) - (grow && !i ? 1 : 0), 2 + i * 2 + grow * 2, 1 + grow);
+      ctx.fillRect(x + 3 - grow, up ? y + 4 : y, 2 + grow * 2, 3 + grow);
+    }
+  }
+}
+
+// ---- Effects ----
+
+function drawBoardEffects(now) {
+  boardEffects = boardEffects.filter(fx => now < fx.start + fx.duration);
+  for (const fx of boardEffects) {
+    if (now < fx.start) continue;
+    const t = (now - fx.start) / fx.duration, cx = fx.x * S + S / 2, cy = fx.y * S + S / 2;
+    ctx.save();
+    if (fx.kind === 'text' && !fx.shown) {
+      fx.shown = true;
+      showFloatingText(fx);
+    } else if (fx.kind === 'slash') {
+      ctx.globalAlpha = 1 - t * .7;
+      ctx.translate(cx, cy);
+      ctx.rotate(-.7);
+      for (const [color, size] of [['#ffffff', 1], [fx.critical ? '#ffd040' : '#ffb0a0', .55]]) {
+        ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.moveTo(px + 7, py + 14 + i * 15);
-        ctx.quadraticCurveTo(px + 26, py + 8 + i * 15, px + 52, py + 14 + i * 15);
+        ctx.ellipse(0, 0, (8 + 16 * Math.min(1, t * 2)) * (fx.critical ? 1.3 : 1), 4 * size * (1 - t), 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (fx.kind === 'arrow') {
+      const sx = fx.from.x * S + S / 2, sy = fx.from.y * S + S / 2;
+      ctx.translate(sx + (cx - sx) * t, sy + (cy - sy) * t);
+      ctx.rotate(Math.atan2(cy - sy, cx - sx));
+      ctx.fillStyle = '#4a2c14';
+      ctx.fillRect(-7, -1, 12, 2);
+      ctx.fillStyle = '#e8f0ff';
+      ctx.fillRect(4, -2, 4, 4);
+    } else if (fx.kind === 'heal') {
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2 + t * 2;
+        ctx.globalAlpha = 1 - t;
+        ctx.fillStyle = i % 2 ? '#a8ffc0' : '#fff8b0';
+        ctx.fillRect(Math.round(cx + Math.cos(a) * 11) - 1, Math.round(cy + 8 - t * 22 + Math.sin(a) * 5) - 3, 2, 6);
+        ctx.fillRect(Math.round(cx + Math.cos(a) * 11) - 3, Math.round(cy + 8 - t * 22 + Math.sin(a) * 5) - 1, 6, 2);
+      }
+    } else if (fx.kind === 'warp') {
+      ctx.globalAlpha = 1 - t;
+      ctx.fillStyle = '#c090ff';
+      ctx.fillRect(cx - 14 * (1 - t), fx.y * S - 8, 28 * (1 - t), S + 10);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(cx - 5 * (1 - t), fx.y * S - 8, 10 * (1 - t), S + 10);
+    } else if (fx.kind === 'blast') {
+      for (const [color, size] of [['#7c1c08', 20], ['#ff7a24', 16], ['#ffe070', 10]]) {
+        ctx.globalAlpha = 1 - t * t;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, size * Math.min(1, .3 + t * 1.2), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (fx.kind === 'bolt' || fx.kind === 'lightning') {
+      const sx = fx.from ? fx.from.x * S + S / 2 : cx + 10, sy = fx.from ? fx.from.y * S + S / 2 : cy - 150;
+      ctx.globalAlpha = 1 - t * t;
+      for (const [color, width] of [['#6c3cff', 7], ['#a8d8ff', 4], ['#ffffff', 2]]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        for (let i = 1; i < 7; i++) {
+          const jag = ((i * 37 + Math.floor(now / 60) * 13) % 13) - 6;
+          ctx.lineTo(sx + (cx - sx) * i / 7 + jag, sy + (cy - sy) * i / 7 + (fx.from ? -jag : 0));
+        }
+        ctx.lineTo(cx, cy);
         ctx.stroke();
       }
+    } else if (fx.kind === 'ghost') {
+      drawUnitSprite(fx.unit, fx.x, fx.y, BLT.art.units.states.idle[0]);
+    } else if (fx.kind === 'fall') {
+      ctx.globalAlpha = Math.floor(now / 60) % 2 ? .9 * (1 - t) : .35 * (1 - t);
+      drawUnitSprite(fx.unit, fx.x, fx.y, BLT.art.units.states.wait[0]);
+    } else if (fx.kind === 'drop') {
+      drawTileArt(ctx, artImage('tiles/' + biomeArt() + '.png'), 'crate', fx.x * S, fx.y * S - (1 - t) * 90);
     }
-    ctx.lineWidth = 1;
-  }
-  if (bridge)
-    drawRiverBridge(px, py);
-}
-
-// Place large art on a 2×2 visual footprint, keeping the logical site in one cell.
-function drawSettlementArt(site, biome) {
-  const destroyed = isDestroyed(site);
-  const kind = destroyed ? 'ruin' : site.kind;
-  const px = site.x * S, py = site.y * S;
-  const art = ['town', 'shop', 'tavern', 'ruin', 'castle', 'fortress', 'stronghold'].includes(kind) ? kind : 'town';
-  // Legacy saves and hand-built layouts may not have space for a full plaza.
-  const large = isLargeSettlement(art) && settlementHasClearPlaza(site);
-  if (biome) {
-    const size = large ? 2 * S : S;
-    const left = clamp(px + (S - size) / 2, 0, C.width - size);
-    const top = clamp(py + S - size, 0, C.height - size);
-    if (drawBiomeFrame(biome, art, left, top, size, size)) return;
-  }
-  if (!drawBoardSprite('building-' + kind, px, py, S, S)) {
-    ctx.font = from60(31) + 'px serif';
-    ctx.fillText(destroyed ? (cfg.map.ruin?.icon || '🏚️') : (site.kind === 'castle' ? '🏰'
-      : site.kind === 'fortress' || site.kind === 'stronghold' ? '🏯' : site.kind === 'shop' ? '🏪'
-        : site.kind === 'tavern' ? '🍺' : '🏘️'), px + from60(14), py + from60(38));
-  }
-}
-
-// Only use overlapping art when every square around the anchor is open and unoccupied by a site.
-function settlementHasClearPlaza(site) {
-  for (let y = site.y - 1; y <= site.y + 1; y++) {
-    for (let x = site.x - 1; x <= site.x + 1; x++) {
-      if (!mapInBounds(x, y) || tile(x, y) !== 'G') return false;
-    }
-  }
-  return !mapSites().some(other => other !== site && inSettlementPlaza(other.x, other.y, site));
-}
-
-// Mark the actual site cell; oversized artwork never changes clicks or collision.
-function drawSettlementAnchor(site, biome) {
-  const px = site.x * S, py = site.y * S;
-  if (isDestroyed(site)) {
-    ctx.fillStyle = biome ? 'rgba(43,34,25,.76)' : 'rgba(43,34,25,.58)';
-    ctx.fillRect(px + 2, py + (biome ? S - 7 : 2), S - 4, biome ? 6 : S - 4);
-    ctx.fillStyle = '#f2ddba';
-    ctx.font = 'bold 6px Georgia';
-    ctx.fillText('RUIN', px + 3, py + S - 2);
-  } else if (biome && isLargeSettlement(site.kind)) {
-    const visitedSite = visited.has(siteKey(site));
-    ctx.fillStyle = 'rgba(31,28,41,.9)';
-    ctx.fillRect(px + S - 8, py + S - 8, 6, 6);
-    ctx.strokeStyle = visitedSite ? '#aeb1b3' : '#f6e0a1';
-    ctx.strokeRect(px + S - 7.5, py + S - 7.5, 5, 5);
-    if (!visitedSite) {
-      ctx.fillStyle = '#f6e0a1';
-      ctx.fillRect(px + S - 6, py + S - 6, 2, 2);
-    }
-  } else if (visited.has(siteKey(site))) {
-    ctx.fillStyle = 'rgba(34,26,18,.60)';
-    if (biome) ctx.fillRect(px + 2, py + 2, 4, 4);
-    else ctx.fillRect(px + 2, py + 2, S - 4, S - 4);
-  }
-}
-
-const boardWeaponAbbrev = Object.freeze({ staff: 'St', axe: 'Ax', sword: 'Sw', bow: 'Bo', lance: 'La' });
-
-// Draw the compact bottom-left weapon badge and return the space it reserves from the HP bar.
-function drawUnitWeaponBadge(u, px, py) {
-  const frame = weaponSpriteFrame(u.weapon, true);
-  if (!frame) return 0;
-  const { w, h } = frame;
-  const x = px, y = py + S - h;
-  // One translucent backing, without an outer border or an inset around the icon.
-  ctx.fillStyle = 'rgba(255,242,204,.5)';
-  ctx.fillRect(x, y, w, h);
-  if (!drawBoardFrame(frame, x, y, w, h)) {
-    // With no atlas, keep the type legible without substituting an emoji.
-    ctx.save();
-    ctx.fillStyle = '#17233a';
-    ctx.font = 'bold 7px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(boardWeaponAbbrev[weaponType(u.weapon)] || '?', x + w / 2, y + h / 2, w);
-    ctx.restore();
-  }
-  return w;
-}
-
-// Paint a unit at 32×32: idle bob while ready, attack frames in combat,
-// muted wait after the action is spent. Kings are purple; the escort VIP is green.
-function drawUnit(u, now = effectClock()) {
-  const px = u.x * S, py = u.y * S;
-  const cx = px + S / 2, cy = py + S / 2;
-  const col = u.isKing ? '#6b2d91' : u.isVip ? '#16834b' : u.team === 'blue' ? '#2867bf' : '#be3b42';
-  const frame = unitAnimFrame(u, now);
-  ctx.save();
-  if (isIllusion(u)) ctx.globalAlpha = .64;
-  const drew = drawBoardFrame(frame, px, py, S, S)
-    || drawBoardSprite('unit-' + classAnimKey(u.type) + '-' + unitPalette(u), px, py, S, S)
-    || drawBoardSprite('unit-' + classAnimKey(u.type) + '-' + u.team, px, py, S, S);
-  if (!drew) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, 10, 0, Math.PI * 2);
-    ctx.fillStyle = u.isKing ? '#c9a0ff' : u.isVip ? '#b5f7c5' : '#fff4d2';
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = col;
-    ctx.stroke();
-    ctx.font = '14px serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#17233a';
-    ctx.fillText(icon(u), cx, cy + 1);
-  }
-  ctx.restore();
-  if (isIllusion(u)) {
-    ctx.fillStyle = '#d5b5ff';
-    ctx.beginPath();
-    ctx.moveTo(px + S - 6, py + 2);
-    ctx.lineTo(px + S - 2, py + 6);
-    ctx.lineTo(px + S - 6, py + 10);
-    ctx.lineTo(px + S - 10, py + 6);
-    ctx.closePath();
-    ctx.fill();
-  }
-  // Keep the selection outline under the tile-edge badge so it cannot obscure the glyph.
-  if (u === selected && !u.dead) {
-    ctx.strokeStyle = healingMode ? '#71ffe0' : '#ffe766';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(px + 1.5, py + 1.5, S - 3, S - 3);
-  }
-  if (u.isVip) {
-    // A gold shield identifies the escort even on green terrain or without color cues.
-    const x = px + S - 8, y = py + 1;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + 7, y);
-    ctx.lineTo(x + 7, y + 5);
-    ctx.lineTo(x + 3.5, y + 8);
-    ctx.lineTo(x, y + 5);
-    ctx.closePath();
-    ctx.fillStyle = '#ffdb78';
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = '#2d291d';
-    ctx.stroke();
-  }
-  const badgeSpace = drawUnitWeaponBadge(u, px, py);
-  const max = u.team === 'blue' ? unitMaxHp(u) : u.maxHp;
-  const barX = px + 2 + badgeSpace, barY = py + S - 5, barW = S - 4 - badgeSpace, barH = 3;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
-  ctx.fillStyle = '#1a1a1a';
-  ctx.fillRect(barX, barY, barW, barH);
-  ctx.fillStyle = '#52aa55';
-  ctx.fillRect(barX, barY, barW * clamp(u.hp / max, 0, 1), barH);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-}
-
-// Draw the active segments of attacks, counters, and heals without changing their queue.
-function drawCombatEffects(now = effectClock()) {
-  for (const fx of combatEffects) {
-    let elapsed = now - fx.start;
-    if (elapsed < 0 || elapsed >= fx.duration) continue;
-    let p = elapsed / fx.duration;
-    let fade = Math.max(0, 1 - p),
-      ex = fx.sx + (fx.tx - fx.sx) * Math.min(.88, p * 1.14),
-      ey = fx.sy + (fx.ty - fx.sy) * Math.min(.88, p * 1.14);
-    if (fx.kind === 'heal') {
-      // Missing heal art leaves the original heal log and HP update untouched.
-      const radius = from60(12) + Math.round(p * 2);
-      ctx.save();
-      ctx.globalAlpha = fade;
-      drawBoardSprite('effect-heal', fx.tx - radius, fx.ty - radius, radius * 2, radius * 2);
-      ctx.restore();
-      continue;
-    }
-    let angle = Math.atan2(fx.ty - fx.sy, fx.tx - fx.sx),
-      color = fx.counter ? '#e33d45' : '#59db71';
-    ctx.save();
-    ctx.globalAlpha = Math.min(1, fade * 1.25);
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = 2;
-    const ranged = fx.kind === 'arrow', size = ranged ? 16 : 18;
-    const key = (ranged ? 'effect-arrow' : 'effect-slash') + (fx.counter ? '-counter' : '');
-    const cx = Math.round(ranged ? ex : fx.tx), cy = Math.round(ranged ? ey : fx.ty);
-    if (fx.kind === 'lightning') {
-      const dx = fx.tx - fx.sx, dy = fx.ty - fx.sy, length = Math.hypot(dx, dy) || 1;
-      ctx.beginPath();
-      ctx.moveTo(fx.sx, fx.sy);
-      for (let i = 1; i < 6; i++) {
-        const t = i / 6, zigzag = (i % 2 ? 1 : -1) * (3 + 3 * fade);
-        ctx.lineTo(fx.sx + dx * t - dy / length * zigzag, fx.sy + dy * t + dx / length * zigzag);
-      }
-      ctx.lineTo(fx.tx, fx.ty);
-      ctx.strokeStyle = '#488fff';
-      ctx.lineWidth = 6;
-      ctx.stroke();
-      ctx.strokeStyle = '#d9f7ff';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    } else if (!drawBoardSprite(key, cx - size / 2, cy - size / 2, size, size, angle)) {
-      ctx.beginPath();
-      ctx.moveTo(fx.sx, fx.sy);
-      ctx.lineTo(ex, ey);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(ex, ey);
-      ctx.lineTo(ex - 12 * Math.cos(angle - .5), ey - 12 * Math.sin(angle - .5));
-      ctx.lineTo(ex - 12 * Math.cos(angle + .5), ey - 12 * Math.sin(angle + .5));
-      ctx.closePath();
-      ctx.fill();
-    }
-    let numberY = fx.ty - 10 - (p * 12), numberX = fx.tx + 10;
-    ctx.globalAlpha = fade;
-    ctx.font = 'bold 10px Georgia,serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(35,20,30,.78)';
-    const label = '-' + fx.damage, plateWidth = Math.max(18, 10 + label.length * 5);
-    const plateX = clamp(Math.round(numberX - plateWidth / 2), 0, C.width - plateWidth),
-      plateY = clamp(Math.round(numberY - 7), 0, C.height - 14);
-    if (drawBoardSprite('effect-damage-plate', plateX, plateY, plateWidth, 14)) {
-      numberX = plateX + plateWidth / 2;
-      numberY = plateY + 7;
-    }
-    if (ctx.strokeText)
-      ctx.strokeText(label, numberX, numberY);
-    ctx.fillStyle = '#ffeded';
-    ctx.fillText(label, numberX, numberY);
     ctx.restore();
   }
 }
 
-globalThis.BLT.renderBoard = globalThis.BLT.renderBoard || {};
-Object.assign(globalThis.BLT.renderBoard, { draw, drawTile, drawUnit, drawCombatEffects });
+// Words and numbers are real text above the canvas, so they stay sharp at every zoom.
+function showFloatingText(fx) {
+  const label = document.createElement('span');
+  label.className = 'float-text';
+  label.textContent = fx.text;
+  label.style.cssText = '--fx:' + fx.x + ';--fy:' + fx.y + ';color:' + fx.color;
+  floatLayer.append(label);
+  setTimeout(() => label.remove(), fx.duration);
+}
+
+// ---- Paint loop ----
+
+// Ask for a repaint. The loop below does the drawing.
+function draw() {
+  boardDirty = true;
+}
+
+function paintBoard(now) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  if (boardShake) {
+    const t = (now - boardShake.start) / boardShake.duration;
+    if (t >= 1) boardShake = null;
+    else ctx.translate(Math.round(Math.sin(now / 17) * boardShake.size * (1 - t)), Math.round(Math.cos(now / 13) * boardShake.size * (1 - t) * .6));
+  }
+  ctx.drawImage(terrainLayer(Math.floor(now / 420) % 4), 0, 0);
+  drawHighlights(now);
+  const sheet = artImage('tiles/' + biomeArt() + '.png');
+  for (const site of [...mapSites()].sort((a, b) => a.y - b.y)) {
+    if (!boardEffects.some(fx => fx.kind === 'drop' && fx.x === site.x && fx.y === site.y)) drawSite(site, sheet, now);
+  }
+  drawPathArrow();
+  if (selected && !selected.dead) paintTile(selected.x, selected.y, 'move', .7);
+  for (const u of alive().sort((a, b) => a.y - b.y || a.x - b.x)) drawUnit(u, now);
+  drawCursor(now);
+  drawBoardEffects(now);
+}
+
+// Paint about 30 times a second, and every frame while something is moving.
+function boardLoop(now) {
+  requestAnimationFrame(boardLoop);
+  if (!mapLayout || simulating) return;
+  stepCamera(now);
+  const moving = unitMotions.size || boardEffects.length || boardShake;
+  if (!boardDirty && !moving && now - lastPaint < 33 || coveredByScene() && !boardDirty) return;
+  boardDirty = false;
+  lastPaint = now;
+  paintBoard(now);
+  refreshMiniMap(now);
+}

@@ -1,95 +1,54 @@
-/* Right-sidebar overview. This renderer reads the board but never changes game state. */
+/* Minimap: terrain, sites, units, and the visible area. Used in the Map panel and on the briefing. */
 
-const miniMapCanvas = document.getElementById('miniMap'), miniMapContext = miniMapCanvas.getContext('2d');
-const MINI_CELL = 12;
 const MINI_COLORS = Object.freeze({
-  G: '#edeedc', F: '#29583b', M: '#777c86', W: '#a8def7', B: '#c69a65',
-  town: '#438b53', tavern: '#8f50a1', shop: '#4a82ba', ruin: '#646068',
-  blue: '#174be1', red: '#d52230', vip: '#28c85e'
+  G: '#8fc070', F: '#3f7a48', M: '#8a8078', W: '#4a90d0', B: '#c69a65',
+  town: '#ffd860', tavern: '#d080e0', shop: '#60c8f0', castle: '#ffa050', ruin: '#605860', beacon: '#ff9040', crate: '#ffe9a0',
+  blue: '#2060ff', red: '#e02838', king: '#a030d0', vip: '#30d070'
 });
-// Castle markers match the prominent roof/stone shade in each of the existing atlases.
-const MINI_CASTLE_COLORS = Object.freeze({
-  field: '#f84808', ice: '#a4a0ad', snow: '#a4a0ad', plains: '#80503e',
-  desert: '#503040', swamp: '#836a58'
-});
-const miniMapSize = document.getElementById('miniMapSize');
-const miniMapKeys = [...document.querySelectorAll('#miniMapLegend [data-mini-key]')];
-let miniTerrainCache = null, miniLegendCastle = null, miniDescription = '';
+const MINI_GROUND = Object.freeze({ field: '#8fc070', snow: '#e4eef6', plains: '#cdb868', desert: '#e6cc90' });
 
-function miniCastleColor(theme) {
-  return Object.hasOwn(MINI_CASTLE_COLORS, theme) ? MINI_CASTLE_COLORS[theme] : MINI_CASTLE_COLORS.field;
-}
-
-// Paint the squares for a terrain array once, then reuse it as units and sites change.
-function miniTerrainLayer(rows, width, height) {
-  if (miniTerrainCache?.rows === rows && miniTerrainCache.width === width && miniTerrainCache.height === height) {
-    return miniTerrainCache.canvas;
-  }
-  const canvas = miniTerrainCache?.canvas || document.createElement('canvas');
-  canvas.width = width * MINI_CELL;
-  canvas.height = height * MINI_CELL;
-  const context = canvas.getContext('2d');
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const code = rows[y][x], px = x * MINI_CELL, py = y * MINI_CELL;
-      context.fillStyle = code === 'W' ? '#ffffff' : MINI_COLORS[code] || MINI_COLORS.G;
-      context.fillRect(px, py, MINI_CELL, MINI_CELL);
-      if (code === 'W') {
-        context.fillStyle = MINI_COLORS.W;
-        context.fillRect(px + 2, py + 2, MINI_CELL - 4, MINI_CELL - 4);
-      }
+function paintMiniMap(canvas, cell = 8) {
+  const target = canvas.getContext('2d');
+  canvas.width = W * cell;
+  canvas.height = H * cell;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const code = tile(x, y);
+      target.fillStyle = code === 'G' ? MINI_GROUND[biomeArt()] : MINI_COLORS[code] || MINI_COLORS.G;
+      target.fillRect(x * cell, y * cell, cell, cell);
     }
   }
-  miniTerrainCache = { rows, width, height, canvas };
-  return canvas;
-}
-
-// Update the legend when the castle palette changes and keep the screen-reader summary current.
-function describeMiniMap(width, height, blue, red, castle) {
-  if (castle !== miniLegendCastle) {
-    for (const swatch of miniMapKeys) {
-      const key = swatch.dataset.miniKey;
-      swatch.style.setProperty('--mini-marker', key === 'castle' ? castle : MINI_COLORS[key]);
-    }
-    miniLegendCastle = castle;
+  for (const site of mapSites()) {
+    const kind = isDestroyed(site) ? 'ruin' : isLargeSettlement(site.kind) ? 'castle' : site.kind;
+    target.fillStyle = '#1a1626';
+    target.fillRect(site.x * cell - 1, site.y * cell - 1, cell + 2, cell + 2);
+    target.fillStyle = MINI_COLORS[kind] || MINI_COLORS.town;
+    target.fillRect(site.x * cell + 1, site.y * cell + 1, cell - 2, cell - 2);
   }
-  const dimensions = `${width} × ${height}`;
-  if (miniMapSize.textContent !== dimensions) miniMapSize.textContent = dimensions;
-  const summary = `Battlefield minimap, ${width} columns by ${height} rows. ${blue} Azure, ${red} Crimson units.`;
-  if (summary !== miniDescription) {
-    miniMapCanvas.setAttribute('aria-label', summary);
-    miniDescription = summary;
+  for (const u of alive()) {
+    const px = u.x * cell, py = u.y * cell, big = u.isKing || u.isVip ? 1 : 0;
+    target.fillStyle = '#ffffff';
+    target.fillRect(px - big, py - big, cell + big * 2, cell + big * 2);
+    target.fillStyle = MINI_COLORS[unitPalette(u)];
+    target.fillRect(px + 1 - big, py + 1 - big, cell - 2 + big * 2, cell - 2 + big * 2);
   }
 }
 
-// Draw sites as big outlined squares and living units as smaller white-rimmed squares.
-function drawMiniMap(theme, sites) {
-  const rows = terrain(), width = rows?.[0]?.length, height = rows?.length;
-  if (!width || !height) return;
-  if (miniMapCanvas.width !== width * MINI_CELL) miniMapCanvas.width = width * MINI_CELL;
-  if (miniMapCanvas.height !== height * MINI_CELL) miniMapCanvas.height = height * MINI_CELL;
-  miniMapContext.drawImage(miniTerrainLayer(rows, width, height), 0, 0);
-  const castle = miniCastleColor(theme);
-  for (const site of sites) {
-    const px = site.x * MINI_CELL, py = site.y * MINI_CELL;
-    const kind = isDestroyed(site) ? 'ruin' : site.kind;
-    const color = isLargeSettlement(kind) ? castle
-      : Object.hasOwn(MINI_COLORS, kind) ? MINI_COLORS[kind] : MINI_COLORS.town;
-    miniMapContext.fillStyle = '#36313a';
-    miniMapContext.fillRect(px, py, MINI_CELL, MINI_CELL);
-    miniMapContext.fillStyle = color;
-    miniMapContext.fillRect(px + 1, py + 1, 10, 10);
-  }
-  let blue = 0, red = 0;
-  for (const unit of units) {
-    if (unit.dead || !mapInBounds(unit.x, unit.y) || (unit.team !== 'blue' && unit.team !== 'red')) continue;
-    const px = unit.x * MINI_CELL, py = unit.y * MINI_CELL;
-    if (unit.team === 'blue') blue++; else red++;
-    // Leave the colored corners of a site visible when a unit occupies that tile.
-    miniMapContext.fillStyle = '#ffffff';
-    miniMapContext.fillRect(px + 2, py + 2, 8, 8);
-    miniMapContext.fillStyle = unit.isKing ? '#6b2d91' : MINI_COLORS[unit.isVip ? 'vip' : unit.team];
-    miniMapContext.fillRect(px + 3, py + 3, 6, 6);
-  }
-  describeMiniMap(width, height, blue, red, castle);
+let lastMiniMap = 0;
+
+// The open Map panel follows the camera a few times a second.
+function refreshMiniMap(now) {
+  if (openInfoKey !== 'map' || now - lastMiniMap < 120) return;
+  lastMiniMap = now;
+  const canvas = document.getElementById('miniMap'), cell = 9, scale = cell / tileSize(), target = canvas.getContext('2d');
+  paintMiniMap(canvas, cell);
+  target.strokeStyle = '#ffffff';
+  target.lineWidth = 2;
+  target.strokeRect(boardViewport.scrollLeft * scale + 1, boardViewport.scrollTop * scale + 1,
+    Math.min(W * cell, boardViewport.clientWidth * scale) - 2, Math.min(H * cell, boardViewport.clientHeight * scale) - 2);
+}
+
+function miniMapJump(event) {
+  const box = event.currentTarget.getBoundingClientRect();
+  centerBattlefield({ x: (event.clientX - box.left) / box.width * W - .5, y: (event.clientY - box.top) / box.height * H - .5 });
 }

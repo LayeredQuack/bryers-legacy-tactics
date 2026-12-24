@@ -1,61 +1,47 @@
-/* Phase 3, Step 12: Trade presentation and control values; trade actions stay in game.js. */
+/* Trade window: two units side by side. Click an item to hand it over. */
 
-// List bag and equipped items with keys that identify their source locations.
-function tradeEntries(unit) {
-  let entries = (unit?.bag || []).map((item, index) => ({ key: 'bag:' + index, item, label: 'Bag' }));
-  if (unit?.weapon)
-    entries.push({ key: 'slot:weapon', item: unit.weapon, label: 'Equipped weapon' });
-  if (unit?.equipment)
-    entries.push({ key: 'slot:equipment', item: unit.equipment, label: 'Equipped item' });
-  return entries.filter(entry => !entry.item.illusionCopy);
+const tradePanel = document.getElementById('tradePanel');
+let tradeFriendId = null;
+
+function tradeTargetUnit() {
+  return tradeUnit ? adjacentFriends(tradeUnit).find(u => u.id === tradeFriendId) || null : null;
 }
 
-// Keep the native dropdown text-only; it cannot display a cropped sprite reliably.
-function itemOption(entry) {
-  return '<option value="' + escapeHtml(entry.key) + '">' + escapeHtml(entry.item.name + ' — ' + entry.label)
-    + '</option>';
-}
-
-// Populate the list of nearby allies and open the trade panel on the first one.
 function showTradePanel(friends) {
-  let target = document.getElementById('tradeTarget');
-  target.innerHTML = friends.map(v => '<option value="' + escapeHtml(v.id) + '">' + escapeHtml(v.name) + ' — '
-    + escapeHtml(stat(v.type).label) + '</option>').join('');
-  target.value = friends[0].id;
-  document.getElementById('tradePanel').hidden = false;
+  tradeFriendId = friends[0].id;
+  tradePanel.hidden = false;
   renderTradePanel();
 }
 
-// Hide the trade panel without changing inventory or actions.
 function hideTradePanel() {
-  let panel = document.getElementById('tradePanel');
-  if (panel)
-    panel.hidden = true;
+  tradePanel.hidden = true;
+  tradeFriendId = null;
 }
 
-// Read the ID of the ally chosen in the trade panel.
-function selectedTradeTargetId() {
-  return document.getElementById('tradeTarget').value;
+function chooseTradeFriend(id) {
+  tradeFriendId = id;
+  renderTradePanel();
 }
 
-// Read the source item key from the side giving the item.
-function selectedTradeItemKey(direction) {
-  return document.getElementById(direction === 'give' ? 'tradeFrom' : 'tradeTo').value;
+function tradeSide(u, direction, receiver) {
+  const row = (key, item, label) => {
+    const issue = item ? tradeIssue(item, receiver) : '';
+    const fits = item && (itemType(item) === 'consumable' || weaponCanEquip(receiver, item) || equipmentCanEquip(receiver, item));
+    return '<li><button type="button" class="gear" data-action="trade-' + direction + '" data-key="' + key + '"' + (!item || issue ? ' disabled' : '') + ' title="' + escapeHtml(issue || itemEffects(item)) + '">' + itemIcon(item)
+      + '<div><small>' + label + '</small><b>' + escapeHtml(item?.name || 'Empty') + '</b>' + (item ? '<span>' + escapeHtml(itemEffects(item)) + '</span>' : '') + '</div>'
+      + (item && !issue ? '<em>' + (direction === 'give' ? 'Give ▶' : '◀ Take') + (fits ? '' : '<small>can’t equip</small>') + '</em>' : '') + '</button></li>';
+  };
+  return '<section class="trade-side"><header>' + portraitHtml(u) + '<div><h3>' + escapeHtml(u.name) + '</h3><p>Lv ' + u.level + ' ' + escapeHtml(stat(u.type).label) + '</p><small>Bag ' + (u.bag || []).length + '/' + bagCapacity() + '</small></div></header><ul>'
+    + row('slot:weapon', u.weapon, 'Equipped weapon') + row('slot:equipment', u.equipment, 'Equipped relic') + (u.bag || []).map((item, i) => row('bag:' + i, item, itemKindLabel(item))).join('') + '</ul></section>';
 }
 
-// Refresh both inventories and the hint about whether the trade has spent its action.
 function renderTradePanel() {
-  if (!tradeUnit) return;
-  let target = tradeTargetUnit(),
-    from = document.getElementById('tradeFrom'),
-    to = document.getElementById('tradeTo');
-  if (!target) {
-    closeTradePanel();
-    return;
-  }
-  let bag = tradeEntries(tradeUnit), targetBag = tradeEntries(target);
-  from.innerHTML = bag.length ? bag.map(itemOption).join('') : '<option value="">(empty)</option>';
-  to.innerHTML = targetBag.length ? targetBag.map(itemOption).join('') : '<option value="">(empty)</option>';
-  document.getElementById('tradeHint').textContent = tradeUsed ? 'Action spent. You can move more items or select Done.'
-    : 'Trade any bag item, equipped weapon, or equipped item with an adjacent ally. Received items enter the recipient’s bag.';
+  const friend = tradeTargetUnit();
+  if (!tradeUnit || !friend) return;
+  const friends = adjacentFriends(tradeUnit);
+  tradePanel.innerHTML = '<div class="window wide"><header class="window-head"><h2>Trade</h2>' + (friends.length > 1 ? '<div class="tabs">' + friends.map(u => '<button type="button" class="small" data-action="trade-friend" data-unit="'
+    + escapeHtml(u.id) + '" aria-pressed="' + (u === friend) + '">' + escapeHtml(u.name) + '</button>').join('') + '</div>' : '') + '</header>'
+    + '<div class="trade-grid">' + tradeSide(tradeUnit, 'give', friend) + tradeSide(friend, 'take', tradeUnit) + '</div>'
+    + '<footer class="window-foot"><p>' + (tradeUsed ? 'Keep trading, then choose Done.' : 'The first item you move spends this unit’s action.') + '</p><button type="button" class="gold" data-action="trade-done">'
+    + (tradeUsed ? 'Done' : 'Cancel') + '</button></footer></div>';
 }
