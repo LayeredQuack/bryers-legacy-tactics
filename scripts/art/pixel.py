@@ -190,4 +190,13 @@ def save_indexed(image: Image.Image, path, colors=255):
         out.save(path, optimize=True, transparency=bytes(unique[:, 3].astype(np.uint8)))
         assert lut
         return
-    image.save(path, optimize=True)
+    # Too many colors for one palette: keep the most common and snap the rest to the nearest of them.
+    colors_, counts = np.unique(flat, axis=0, return_counts=True)
+    order = np.argsort(-counts)
+    clear = colors_[:, 3] == 0
+    keep = np.concatenate([np.flatnonzero(clear), [i for i in order if not clear[i]]]).astype(int)[:256]
+    near = keep[np.argmin(((colors_[:, None].astype(int) - colors_[keep][None].astype(int)) ** 2).sum(-1), axis=1)]
+    snapped = {tuple(a): colors_[b] for a, b in zip(colors_, near)}
+    lookup = np.array([snapped[tuple(c)] for c in unique], dtype=np.uint8)
+    _, inverse = np.unique(flat, axis=0, return_inverse=True)
+    save_indexed(Image.fromarray(lookup[inverse.ravel()].reshape(rgba.shape), 'RGBA'), path)

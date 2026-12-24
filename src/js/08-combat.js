@@ -85,7 +85,7 @@ function strikeProfile(a, d, initiating) {
   const { low, high } = damageRange(a, gear, mods), triangle = triangleResult(a, d);
   const weakened = d.hp * 2 < maxHitPoints(d);
   const bonus = triangle.damage + (initiating ? chargeBonus(a, mods) : 0) + (a.inspired || 0) + auraDamage(a)
-    + (weakened ? mods.execute + gear.execute : 0) + (d.type === 'knight' ? gear.vsKnight : 0);
+    + (weakened ? mods.execute + gear.execute : 0) + (isMounted(d) ? gear.vsKnight : 0);
   const guard = terrainDefense(d) + guardGear.defenseBonus + guardMods.defense + phalanxGuard(d) - guardGear.damageTaken - guardMods.damageTaken;
   const scale = (isIllusion(a) ? .5 : 1) * (kingShielded(d) ? .5 : 1);
   const settle = raw => Math.max(1, Math.floor((raw + bonus - guard) * scale));
@@ -136,7 +136,7 @@ function averageDamage(profile) {
 
 // Freeze what the battle scene needs before anything changes.
 function snapshotFighter(u, forecast) {
-  return { id: u.id, name: u.name, team: u.team, type: u.type, level: u.level, palette: unitPalette(u), weapon: u.weapon ? { ...u.weapon } : null,
+  return { id: u.id, name: u.name, team: u.team, type: u.type, level: u.level, palette: unitPalette(u), weapon: u.weapon ? { ...u.weapon } : null, horse: u.horse, portraitName: u.portraitName,
     illusion: isIllusion(u), isKing: !!u.isKing, hp: u.hp, maxHp: maxHitPoints(u), x: u.x, y: u.y, terrain: tile(u.x, u.y), forecast };
 }
 
@@ -288,7 +288,7 @@ function strikeFromAfar(a, d, base, kind) {
 
 // Record a defeat once: loot, bounties, kill effects, and a fallen unit's last details.
 function defeatUnit(d, killer, cause = null) {
-  const { weapon, equipment } = d;
+  const { weapon, equipment, horse } = d;
   d.dead = true;
   d.hp = 0;
   queueFall(d);
@@ -315,13 +315,14 @@ function defeatUnit(d, killer, cause = null) {
   } else {
     d.deathLevel = level;
     d.slainBy = killer?.name || cause;
-    d.lastGear = [weapon, equipment].filter(item => item && !item.illusionCopy).map(item => ({ ...item }));
+    d.lastGear = [weapon, equipment, horse].filter(item => item && !item.illusionCopy).map(item => ({ ...item }));
     d.bag = [];
     d.weapon = null;
     d.equipment = null;
+    d.horse = null;
     if (killer) claimEnemyWeapon(killer, weapon);
     log(isIllusion(d) ? '<b>' + escapeHtml(d.name) + '</b> shatters.'
-      : '<b>' + escapeHtml(d.name) + '</b> falls for good. Their belongings are lost.');
+      : '<b>' + escapeHtml(d.name) + '</b> falls for good. Their belongings' + (horse ? ' and their horse' : '') + ' are lost.');
   }
   if (d.team === 'red') log('<b>' + escapeHtml(d.name) + ' is defeated!</b>');
   if (d.isKing) kingDefeated(d);

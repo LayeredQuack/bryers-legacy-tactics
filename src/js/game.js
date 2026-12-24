@@ -441,7 +441,7 @@ function chooseIllusion() {
   const echo = {
     ...clone(u), id: 'illusion:' + u.id, illusionOwnerId: u.id, name: u.name + ' (Illusion)',
     exp: 0, kills: 0, damageDealt: 0, isVip: false, deathLevel: null,
-    weapon: copyItem(u.weapon), equipment: copyItem(u.equipment), bag: (u.bag || []).map(copyItem).filter(Boolean),
+    weapon: copyItem(u.weapon), equipment: copyItem(u.equipment), horse: copyItem(u.horse), portraitName: u.portraitName || u.name, bag: (u.bag || []).map(copyItem).filter(Boolean),
     hasMoved: true, hasPerformedAction: true
   };
   delete echo.bryersGeneration; // An illusion never counts as a living Bryers.
@@ -523,14 +523,14 @@ function tradeEntry(unit, key) {
     const index = Number(raw), item = unit?.bag?.[index];
     return item ? { area, index, item } : null;
   }
-  if (area === 'slot' && (raw === 'weapon' || raw === 'equipment')) {
+  if (area === 'slot' && ['weapon', 'equipment', 'horse'].includes(raw)) {
     const item = unit?.[raw];
     return item ? { area, slot: raw, item } : null;
   }
   return null;
 }
 
-// Move the chosen item into the recipient's bag when there is room. The first transfer spends the action.
+// Move the chosen item into the recipient's bag when there is room. A horse goes straight to its new rider, who gives up their own in return. The first transfer spends the action.
 function transferTrade(direction, key) {
   const source = direction === 'give' ? tradeUnit : tradeTargetUnit(), destination = direction === 'give' ? tradeTargetUnit() : tradeUnit;
   if (!source || !destination || !tradeUsed && !canUnitAct(tradeUnit)) return false;
@@ -541,12 +541,13 @@ function transferTrade(direction, key) {
   }
   // Pay before moving gear, so trading away the Crown cannot duplicate its charge.
   if (!tradeUsed) spendUnitAction(tradeUnit);
-  if (entry.area === 'bag') source.bag.splice(entry.index, 1);
+  if (isHorse(entry.item)) setHorse(source, setHorse(destination, entry.item));
+  else if (entry.area === 'bag') source.bag.splice(entry.index, 1);
   else {
     source[entry.slot] = null;
     source.hp = Math.min(source.hp, maxHitPoints(source));
   }
-  (destination.bag ||= []).push(entry.item);
+  if (!isHorse(entry.item)) (destination.bag ||= []).push(entry.item);
   tradeUsed = true;
   moveOrigin = null;
   log(escapeHtml(source.name) + ' gives ' + itemIcon(entry.item) + ' <b>' + escapeHtml(entry.item.name) + '</b> to ' + escapeHtml(destination.name) + '.');
@@ -559,6 +560,7 @@ function transferTrade(direction, key) {
 function tradeIssue(item, destination) {
   if (!item || item.illusionCopy) return 'That item cannot be traded.';
   if (isBloodlustRing(item) && isIllusion(destination)) return 'Illusions cannot carry the Ring of Bloodlust.';
+  if (isHorse(item)) return isIllusion(destination) ? 'Illusions cannot ride a real horse.' : '';
   if ((destination.bag || []).length >= bagCapacity()) return escapeHtml(destination.name) + '’s bag is full.';
   return '';
 }

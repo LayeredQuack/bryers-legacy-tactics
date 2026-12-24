@@ -96,15 +96,58 @@ function unitInfo(u) {
   const max = maxHitPoints(u), healer = isHealer(u), blue = u.team === 'blue', trait = classTrait(u.type), topLevel = u.level >= cfg.game.maxUnitLevel;
   const stats = [healer ? ['Heal', healingPower(u) >= 999 ? 'Full' : healingPower(u)] : ['Damage', damageText(damageRange(u))], ['Crit', percent(criticalChance(u))], ['Speed', effectiveSpeed(u)],
     ['Move', effectiveMove(u)], ['Range', rangeText(u)], ['Guard', signed(unitItemStats(u).defenseBonus + unitMods(u).defense + terrainDefense(u) - unitItemStats(u).damageTaken - unitMods(u).damageTaken)]];
-  return '<div class="unit-head tone-' + unitPalette(u) + '">' + portraitHtml(u) + '<div><h2>' + escapeHtml(u.name) + '</h2><p>Lv ' + u.level + ' ' + escapeHtml(stat(u.type).label) + '</p>'
+  return '<div class="unit-head tone-' + unitPalette(u) + '">' + portraitHtml(u) + '<div><h2>' + escapeHtml(u.name) + (blue && !isIllusion(u) ? '<button type="button" class="rename" data-action="unit-rename" data-unit="' + escapeHtml(u.id) + '" title="Rename" aria-label="Rename ' + escapeHtml(u.name) + '"></button>' : '') + '</h2><p>Lv ' + u.level + ' ' + escapeHtml(stat(u.type).label) + '</p>'
     + '<div class="hp-line"><b>HP ' + u.hp + '<small>/' + max + '</small></b>' + meter(u.hp, max) + '</div>'
     + (blue ? '<div class="hp-line"><b>EXP ' + (topLevel ? 'MAX' : unitExperience(u) + '<small>/' + experienceToLevel(u.level) + '</small>') + '</b><span class="expbar"><i style="width:' + (topLevel ? 100 : hpShare(unitExperience(u), experienceToLevel(u.level))) + '%"></i></span></div>' : '')
     + '</div></div>' + unitTags(u)
     + '<ul class="stats">' + stats.map(([label, value]) => '<li><span>' + label + '</span><b>' + value + '</b></li>').join('') + '</ul>'
     + (trait.name ? '<p class="trait"><b>' + escapeHtml(trait.name) + '</b> ' + escapeHtml(trait.text) + '</p>' : '')
-    + gearRow(u.weapon, weaponTypeLabel(u.weapon)) + (blue || u.equipment ? gearRow(u.equipment, 'Relic') : '')
+    + gearRow(u.weapon, weaponTypeLabel(u.weapon)) + (blue || u.equipment ? gearRow(u.equipment, 'Relic') : '') + (blue || u.horse ? gearRow(u.horse, 'Horse') : '')
     + (blue ? '<h3 class="bag-title">Bag <span>' + (u.bag || []).length + '/' + bagCapacity() + '</span></h3>'
       + (u.bag?.length ? '<ul class="bag">' + u.bag.map((item, i) => bagRow(u, item, i)).join('') + '</ul>' : '<p class="hint">Empty</p>') : '');
+}
+
+const UNIT_NAME_LIMIT = 18;
+
+// Keep names readable and safe to put in the log and in save files.
+function cleanUnitName(text) {
+  return String(text).replace(/[<>&"]/g, '').replace(/\s+/g, ' ').trim().slice(0, UNIT_NAME_LIMIT).trim();
+}
+
+function renameUnit(u, text) {
+  const name = cleanUnitName(text);
+  if (!name || name === u.name || u.team !== 'blue' || isIllusion(u)) return false;
+  u.portraitName ||= u.name;
+  log('<b>' + escapeHtml(u.name) + '</b> will be known as <b>' + escapeHtml(name) + '</b>.');
+  u.name = name;
+  return true;
+}
+
+// Turn the name in the panel into a text box. Enter or clicking away saves; Escape keeps the old name.
+function startRename(id, button) {
+  const u = alive('blue').find(unit => unit.id === id), title = button?.closest('h2');
+  if (!u || !title || boardBusy()) return;
+  const input = Object.assign(document.createElement('input'), { type: 'text', value: u.name, maxLength: UNIT_NAME_LIMIT, className: 'rename-input' });
+  let open = true;
+  input.setAttribute('aria-label', 'New name');
+  const close = save => {
+    if (!open) return;
+    open = false;
+    if (save) renameUnit(u, input.value);
+    if (blockStartPending()) renderBriefing();
+    else updateUI();
+  };
+  input.addEventListener('keydown', event => {
+    event.stopPropagation();
+    if (event.key === 'Enter' || event.key === 'Escape') {
+      event.preventDefault();
+      close(event.key === 'Enter');
+    }
+  });
+  input.addEventListener('blur', () => close(true));
+  title.replaceChildren(input);
+  input.focus();
+  input.select();
 }
 
 // ---- Command menu ----

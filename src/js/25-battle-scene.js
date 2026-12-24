@@ -12,8 +12,12 @@ let scene = null;
 
 // ---- Fighters ----
 
+function fighterArt(f) {
+  return classArt(f.type) + (isMounted(f) ? '-mounted' : '');
+}
+
 function fighterFrames(f) {
-  return BLT.art.fighters[classArt(f.type)].frames;
+  return BLT.art.fighters[fighterArt(f)].frames;
 }
 
 // Pick the attack animation that suits the weapon and exists for this class.
@@ -31,19 +35,28 @@ let flashCanvas = null;
 
 // Draw one fighter with its weapon in hand. Also used by the title and reinforcement scenes.
 function drawFighter(target, f, now, ground = SCENE_GROUND) {
-  const art = BLT.art.fighters[classArt(f.type)], sheet = artImage('battle/' + classArt(f.type) + '.png');
+  const art = BLT.art.fighters[fighterArt(f)], sheet = artImage('battle/' + fighterArt(f) + '.png');
   if (!sheet || f.alpha <= 0) return;
   const idle = art.frames.idle, frame = f.pose ?? idle[Math.floor(now / 190 + (f.phase || 0)) % idle.length];
   const block = ['blue', 'red', 'king', 'vip'].indexOf(f.palette), row = Math.floor(frame / art.cols) + Math.max(0, block) * art.rows;
+  // The horse is a separate layer under its rider, posed to match.
+  const body = to => (x, y) => {
+    if (isMounted(f)) {
+      const coat = horseCoat(f), steed = BLT.art.horses[coat], pose = art.horse[frame], horseRow = Math.floor(pose / steed.cols) + Math.max(0, steed.teams.indexOf(f.palette)) * steed.rows;
+      const horseSheet = artImage('battle/horse-' + coat + '.png');
+      if (horseSheet) to.drawImage(horseSheet, pose % steed.cols * 128, horseRow * 112, 128, 112, x, y, 128, 112);
+    }
+    to.drawImage(sheet, frame % art.cols * 128, row * 112, 128, 112, x, y, 128, 112);
+  };
   target.save();
   target.globalAlpha = f.alpha * (f.illusion ? .65 : 1);
   target.fillStyle = 'rgba(10,14,30,.35)';
   target.beginPath();
-  target.ellipse(f.x, ground, f.type === 'knight' ? 40 : 24, 5, 0, 0, Math.PI * 2);
+  target.ellipse(f.x, ground, isMounted(f) ? 40 : 24, 5, 0, 0, Math.PI * 2);
   target.fill();
   target.translate(Math.round(f.x), Math.round(ground + f.y));
   target.scale(f.facing, 1);
-  target.drawImage(sheet, frame % art.cols * 128, row * 112, 128, 112, -64, -104, 128, 112);
+  body(target)(-64, -104);
   drawHeldWeapon(target, f, art.anchors[frame]);
   if (f.flash > 0) {
     // Whiten the body on a scratch canvas; reading pixels back would fail for pages opened from disk.
@@ -51,7 +64,7 @@ function drawFighter(target, f, now, ground = SCENE_GROUND) {
     const scratch = flashCanvas.getContext('2d');
     scratch.globalCompositeOperation = 'source-over';
     scratch.clearRect(0, 0, 128, 112);
-    scratch.drawImage(sheet, frame % art.cols * 128, row * 112, 128, 112, 0, 0, 128, 112);
+    body(scratch)(0, 0);
     scratch.globalCompositeOperation = 'source-atop';
     scratch.fillStyle = f.tint;
     scratch.fillRect(0, 0, 128, 112);
@@ -183,7 +196,7 @@ async function playSceneEvent(event) {
 async function playStrike(event) {
   const actor = scene.side(event.from), target = scene.side(event.to), set = strikeSet(actor), frames = fighterFrames(actor)[set];
   const timing = STRIKE_TIMING[set], far = scene.record.distance > 1 || set === 'shoot' || set === 'cast';
-  const reach = set === 'thrust' ? 92 : actor.type === 'knight' ? 84 : 70, contact = target.x - actor.facing * reach;
+  const reach = set === 'thrust' ? 92 : isMounted(actor) ? 84 : 70, contact = target.x - actor.facing * reach;
   scene.focus = actor;
   if (event.critical) await criticalFlourish(actor);
   const land = () => landHit(event, actor, target);
@@ -193,7 +206,7 @@ async function playStrike(event) {
     const ms = timing[i] ?? 90, releases = i === (set === 'shoot' ? RELEASE_FRAME : IMPACT_FRAME);
     if (!far && i === 1) await slide(actor, actor.home - actor.facing * 8, ms);
     else if (!far && i === IMPACT_FRAME - 1) {
-      await slide(actor, contact, Math.max(ms, Math.abs(contact - actor.x) * (actor.type === 'knight' ? 1.5 : 1.1)), t => t * t);
+      await slide(actor, contact, Math.max(ms, Math.abs(contact - actor.x) * (isMounted(actor) ? 1.5 : 1.1)), t => t * t);
     } else if (releases) {
       if (far) {
         landed = fireProjectile(actor, target, set).then(land);

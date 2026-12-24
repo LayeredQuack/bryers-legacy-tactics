@@ -5,7 +5,7 @@ import math
 from PIL import Image
 
 from pixel import Canvas, save_indexed
-from palettes import BOOT, HAIR, HORSE, INK, LEATHER, MANE, SKIN, STEEL, TEAMS, WHITE, WOOD
+from palettes import BOOT, COATS, COAT_TEAMS, HAIR, INK, LEATHER, SKIN, STEEL, TEAMS, WHITE, WOOD
 
 W, H, PAD_X, PAD_Y = 52, 40, 10, 7  # Cells overflow the 32 px tile so weapons and crowns are never clipped.
 
@@ -180,8 +180,59 @@ def heavy(c, t, king, bob, step, reach):
 
 
 def knight(c, t, king, bob, step, reach):
-    """Horse and rider share one scale in every frame; attacks gather, leap, and thrust the lance."""
-    coat, mane = (HAIR['white'], t['cape']) if king else (HORSE, MANE)
+    x = 14 + (reach * 2 if reach > 0 else reach)
+    if king:
+        c.poly([(x - 2, 17 + bob), (x - 9 - step, 29), (x + 1, 29)], t['cape'], spread=8)
+    feet(c, x, bob, step, t['armor'])
+    c.limb((x - 4, 19 + bob), (x - 5.4 - reach, 23.4 + bob), 2, 1.9, t['armor'], bias=-.3)
+    c.poly([(x - 5.4, 16.6 + bob), (x + 5.4, 16.6 + bob), (x + 5.6, 26 + bob), (x - 5.6, 26 + bob)], t['armor'], spread=8)
+    c.poly([(x - 1, 17.6 + bob), (x + 3.6, 17.6 + bob), (x + 4, 27.4 + bob), (x - 1, 27.4 + bob)], t['cloth'], spread=8, outline=False)
+    hx, hy = x + 1, 11 + bob
+    rider_head(c, t, 'knight', king, hx, hy, 1.24)
+    angle, hand = {-1: (-10, (x - 4, 20 + bob)), -.5: (-6, (x, 20)), 1: (0, (x + 8, 20)), .8: (4, (x + 7, 20.4)), .2: (-20, (x + 4, 20))}.get(reach, (-66, (x + 6.4, 22 + bob)))
+    lance_arm(c, hand, angle, 13)
+    c.limb((x + 3.6, 18.6 + bob), hand, 2.3, 2, t['armor'])
+    c.ball((x + 3.4, 18.4 + bob), 3, 2.7, t['armor'])
+
+
+def rider_head(c, t, cls, king, x, y, k=1.0):
+    """Class headgear at a chosen scale, shared by riders and the Knight on foot."""
+    at = lambda *points: [(x + u * k, y + v * k) for u, v in points]
+    if cls == 'healer':
+        c.ball((x - k, y), 6.4 * k, 6.2 * k, t['cape'] if king else t['cloth'])
+    if cls == 'heavy-infantry':
+        if not king:
+            c.poly(at((0, -5), (-3, -8.4), (-9, -6), (-8, 1), (-5, -3)), t['cloth'], spread=6)
+        c.ball((x, y), 5.6 * k, 5.4 * k, t['armor'])
+        c.dot(x, y - 1, INK, 5, 2)
+        c.dot(x + 1, y - 1, (255, 226, 130))
+        c.dot(x + 4, y - 1, (255, 226, 130))
+        if king:
+            crown(c, x, y - 3)
+        return
+    c.ball((x, y), 5 * k, 4.8 * k, SKIN, bias=.15)
+    if cls == 'knight':
+        c.poly(at((5, -1.4), (0, -1), (-1.6, 4.4), (-5.6, 3), (-5.6, -3), (-1, -6), (4, -4.6)), t['armor'], spread=6)
+        if not king:
+            c.poly(at((0, -5), (-3, -8.6), (-9, -6), (-8, 0), (-5, -4)), t['cloth'], spread=6)
+    else:
+        hair = HAIR['white' if king else 'brown' if cls == 'warrior' else 'blond']
+        c.poly(at((4.6, -1.4), (0, -1), (-2, 4), (-5.6, 3), (-5.6, -3), (-1, -6.4), (4, -5)), hair, spread=6)
+        if cls == 'warrior' and not king:
+            c.poly(at((-5.6, -2.6), (5, -3), (5, -1), (-5.6, -.4)), t['cloth'], spread=6)
+            c.poly(at((-5, -2), (-9.4, .6), (-5, .8)), t['cloth'], spread=4)
+        elif cls == 'archer' and not king:
+            c.poly(at((-6.4, -1), (-5, -5.4), (0, -7), (4, -5.4), (8, -1.6), (2.4, -2.4)), t['cloth'], spread=7)
+            c.poly(at((-3, -5.4), (-8, -8), (-5, -3.6)), t['trim'], spread=4)
+    if king:
+        crown(c, x, y - 3)
+    c.dot(x + 1, y, INK, 1, 2)
+    c.dot(x + 4, y, INK, 1, 2)
+
+
+def mounted(c, t, cls, king, coat, bob, step, reach):
+    """Horse and rider share one scale in every frame; attacks gather, leap, and strike."""
+    coat, mane = COATS[coat]
     dx = {-1: -2, -.5: 0, 1: 2, .8: 2, .2: 1}.get(reach, 0)
     rear = {-1: 5, -.5: 9}.get(reach, 0)
     x, y = 13 + dx, 21 + (bob if not rear else 0) - (1 if reach in (1, .8) else 0)
@@ -208,23 +259,50 @@ def knight(c, t, king, bob, step, reach):
     c.poly([at(4, -4), at(8, -3), at(9.4, 3), at(4, 5)], t['cloth'], spread=6)
     # Rider.
     rx, ry = at(-1, -5)
+    body = {'warrior': t['cloth'], 'archer': t['cloth'], 'healer': WHITE}.get(cls, t['armor'])
     if king:
         c.poly([(rx - 2, ry - 6), (rx - 10 - abs(gallop) * 2, ry + 4), (rx - 1, ry + 3)], t['cape'], spread=7)
     lean = {-1: -1.6, -.5: -1, 1: 2, .8: 1.6}.get(reach, 0)
-    c.limb((rx + .6, ry), (rx + 2.6, ry + 6), 2, 1.8, t['armor'])
-    c.poly([(rx - 3.4 + lean, ry - 6), (rx + 3.6 + lean, ry - 6), (rx + 3.2, ry + 1), (rx - 3.4, ry + 1)], t['armor'], spread=5)
-    hx, hy = rx + .6 + lean * 1.4, ry - 9.6
-    c.ball((hx, hy), 5, 4.8, SKIN, bias=.15)
-    c.poly([(hx + 5, hy - 1.4), (hx, hy - 1), (hx - 1.6, hy + 4.4), (hx - 5.6, hy + 3), (hx - 5.6, hy - 3), (hx - 1, hy - 6), (hx + 4, hy - 4.6)], t['armor'], spread=6)
-    if king:
-        crown(c, hx, hy - 3)
-    else:
-        c.poly([(hx, hy - 5), (hx - 3, hy - 8.6), (hx - 9, hy - 6), (hx - 8, hy), (hx - 5, hy - 4)], t['cloth'], spread=6)
-    c.dot(hx + 1, hy, INK, 1, 2)
-    c.dot(hx + 4, hy, INK, 1, 2)
+    c.limb((rx + .6, ry), (rx + 2.6, ry + 6), 2, 1.8, LEATHER if cls in ('warrior', 'archer') else body)
+    c.poly([(rx - 3.4 + lean, ry - 6), (rx + 3.6 + lean, ry - 6), (rx + 3.2, ry + 1), (rx - 3.4, ry + 1)], body, spread=5)
+    if cls == 'warrior':
+        c.poly([(rx - 2.6 + lean, ry - 5), (rx + 2.6 + lean, ry - 5), (rx + 2.2, ry - 1), (rx - 2.4, ry - 1)], LEATHER, spread=4, outline=False)
+    elif cls == 'healer':
+        c.poly([(rx + lean, ry - 5), (rx + 2.4 + lean, ry - 5), (rx + 2.4, ry + 1), (rx, ry + 1)], t['cloth'], spread=4, outline=False)
+    rider_head(c, t, cls, king, rx + .6 + lean * 1.4, ry - 9.6)
+    shoulder = (rx + 2 + lean, ry - 4.6)
+    if cls == 'archer':
+        draw = {-1: .6, -.5: 1}.get(reach, 0)
+        bx, by = rx + 8 + lean, ry - 3
+        limbs = [(bx - 2, by - 7), (bx + 1.4, by - 4), (bx + 2, by), (bx + 1.4, by + 4), (bx - 2, by + 7)]
+        c.path(limbs, WOOD[0], 3.2)
+        c.path(limbs, WOOD[3], 1.4)
+        pull = (bx - 2 - draw * 6, by)
+        c.path([limbs[0], pull, limbs[-1]], (240, 240, 250), 1)
+        if draw:
+            c.line(pull, (bx + 5, by), WOOD[4], 1)
+        c.limb(shoulder, (bx + .4, by), 1.9, 1.7, LEATHER)
+        return
+    if cls == 'healer':
+        hand = (rx + 5 + lean, ry - 2 - (3 if reach > 0 else 0))
+        c.line((hand[0], hand[1] + 6), (hand[0], hand[1] - 8), WOOD[0], 3)
+        c.line((hand[0], hand[1] + 6), (hand[0], hand[1] - 8), WOOD[3], 1.2)
+        gem = [(20, 60, 60), (40, 150, 150), (80, 220, 200), (180, 255, 230), (255, 255, 255)]
+        c.ball((hand[0], hand[1] - 9), 2.8 + (reach > 0), 2.8 + (reach > 0), gem)
+        c.limb(shoulder, hand, 2, 1.8, WHITE)
+        return
+    if cls == 'warrior':
+        angle, hand = {-1: (-140, (rx - 2, ry - 7)), -.5: (-95, (rx + 3, ry - 8)), 1: (28, (rx + 7, ry - 2)), .8: (44, (rx + 7, ry - 1)), .2: (-10, (rx + 6, ry - 2))}.get(reach, (-58, (rx + 4, ry - 1)))
+        sword_arm(c, hand, angle)
+        c.limb(shoulder, hand, 2, 1.8, SKIN)
+        return
     angle, hand = {-1: (-16, (rx - 2, ry - 2)), -.5: (-20, (rx - 1, ry - 3)), 1: (4, (rx + 7, ry - 2)), .8: (6, (rx + 6, ry - 2)), .2: (-20, (rx + 4, ry - 2))}.get(reach, (-52, (rx + 3, ry - 1.4)))
     lance_arm(c, hand, angle, 13 if reach <= 0 else 14)
-    c.limb((rx + 2 + lean, ry - 4.6), hand, 2, 1.8, t['armor'])
+    c.limb(shoulder, hand, 2, 1.8, t['armor'])
+    if cls == 'heavy-infantry':
+        sx, sy = rx + 1 + lean, ry - 1
+        c.poly([(sx - 3.6, sy - 4), (sx, sy - 5), (sx + 3.6, sy - 4), (sx + 3.2, sy + 2), (sx, sy + 5.4), (sx - 3.2, sy + 2)], t['trim'], spread=6)
+        c.poly([(sx - 2, sy - 3), (sx + 2, sy - 3), (sx + 1.8, sy + 1.4), (sx, sy + 3.4), (sx - 1.8, sy + 1.4)], t['cloth'], spread=4, outline=False)
 
 
 DRAW = {'warrior': warrior, 'healer': healer, 'archer': archer, 'knight': knight, 'heavy-infantry': heavy}
@@ -245,19 +323,23 @@ def spent(image, green=False):
 
 
 def build(path):
-    sheet = Image.new('RGBA', (len(FRAMES) * W, len(CLASSES) * len(TEAM_ORDER) * H))
+    """One row per class and side on foot, then one per class, side, and coat in the saddle."""
+    jobs = [(cls, team, None) for cls in CLASSES for team in TEAM_ORDER]
+    jobs += [(cls, team, coat) for cls in CLASSES for coat, teams in COAT_TEAMS.items() for team in teams]
+    sheet = Image.new('RGBA', (len(FRAMES) * W, len(jobs) * H))
     rows = {}
-    for ci, cls in enumerate(CLASSES):
-        for ti, team in enumerate(TEAM_ORDER):
-            row = ci * len(TEAM_ORDER) + ti
-            rows[f'{cls}:{team}'] = row
-            for k, (state, bob, step, reach) in enumerate(FRAMES):
-                c = Cell()
+    for row, (cls, team, coat) in enumerate(jobs):
+        rows[f'{cls}:{team}' + (f':{coat}' if coat else '')] = row
+        for k, (state, bob, step, reach) in enumerate(FRAMES):
+            c = Cell()
+            if coat:
+                mounted(c, TEAMS[team], cls, team == 'king', coat, bob, step, reach)
+            else:
                 DRAW[cls](c, TEAMS[team], team == 'king', bob, step, reach)
-                im = c.image()
-                if state == 'wait':
-                    im = spent(im, team == 'vip')
-                sheet.paste(im, (k * W, row * H))
+            im = c.image()
+            if state == 'wait':
+                im = spent(im, team == 'vip')
+            sheet.paste(im, (k * W, row * H))
     save_indexed(sheet, path)
     states = {}
     for k, f in enumerate(FRAMES):

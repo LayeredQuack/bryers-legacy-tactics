@@ -1,5 +1,5 @@
 /* Playtest Lab: play many whole runs with Auto Play and no animation, then report where runs end and what helped.
- * The numbers compare blocks, cards, and omens with each other. Auto Play is not a skilled player, so its clear rates run low.
+ * The numbers compare blocks, cards, and omens with each other. Omens are taken at random so each one gets a fair sample.
  */
 
 const LAB_TURN_LIMIT = 45;
@@ -89,8 +89,8 @@ function finishSimulatedRun(report, outcome) {
 async function simulateBlock() {
   while (!locked) {
     if (blockState.turns >= LAB_TURN_LIMIT) return 'stalemate';
-    const unit = alive('blue').find(canUnitAct);
-    if (unit) await takeDeveloperAutoAction(unit);
+    const unit = autoPickUnit();
+    if (unit) await takeAutoAction(unit);
     else {
       await endPlayerTurn();
       await new Promise(resolve => setTimeout(resolve, 0));

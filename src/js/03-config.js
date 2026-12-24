@@ -11,18 +11,24 @@ function isConfig(value) {
     && Array.isArray(value.roster.preferredPlayerNames) && Array.isArray(value.roster.instructors));
 }
 
-// Bring a configuration from before version 23 up to the current rules without touching its own edits:
-// class Speed now decides follow-up attacks, and new items join the catalog.
-const CONFIG_VERSION = 23;
+// Bring an older configuration up to the current rules without touching its other edits.
+// Version 23: class Speed decides follow-up attacks. Version 24: horses are gear, so Knights walk at foot speed.
+const CONFIG_VERSION = 24;
 function upgradeConfig(config, force = false) {
-  if (!force && Number(config.game.configVersion || 0) >= CONFIG_VERSION) return;
-  for (const [type, unit] of Object.entries(config.units)) {
-    if (DEFAULT_CONFIG.units[type]) unit.speed = DEFAULT_CONFIG.units[type].speed;
-  }
+  const version = force ? 0 : Number(config.game.configVersion || 0);
+  if (version >= CONFIG_VERSION) return;
   for (const item of DEFAULT_CONFIG.specialItems) {
     if (!config.specialItems.some(entry => entry.id === item.id)) config.specialItems.push(clone(item));
   }
-  for (const key of ['combat', 'eliteEnemies', 'enemyDifficulty', 'reinforcements']) config.game[key] = clone(DEFAULT_CONFIG.game[key]);
+  const knight = config.units.knight;
+  if (knight?.moveDistance === 9) knight.moveDistance = DEFAULT_CONFIG.units.knight.moveDistance;
+  if (knight?.speed === 15) knight.speed = DEFAULT_CONFIG.units.knight.speed;
+  if (version < 23) {
+    for (const [type, unit] of Object.entries(config.units)) {
+      if (DEFAULT_CONFIG.units[type]) unit.speed = DEFAULT_CONFIG.units[type].speed;
+    }
+    for (const key of ['combat', 'eliteEnemies', 'enemyDifficulty', 'reinforcements']) config.game[key] = clone(DEFAULT_CONFIG.game[key]);
+  }
   config.fateCards ||= clone(DEFAULT_CONFIG.fateCards);
   config.omens ||= clone(DEFAULT_CONFIG.omens);
   config.game.configVersion = CONFIG_VERSION;

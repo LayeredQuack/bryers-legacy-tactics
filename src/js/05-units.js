@@ -94,7 +94,7 @@ function makeBlue(type, name, x, y) {
   while (units.some(unit => unit.id === 'p' + serial)) serial++;
   const u = {
     id: 'p' + serial, team: 'blue', type, name, x, y, level: 1, exp: 0, hp: 0,
-    weapon: clone(baseWeapon(type)), equipment: null, bag: [],
+    weapon: clone(baseWeapon(type)), equipment: null, horse: null, bag: [],
     kills: 0, damageDealt: 0, healingDone: 0, dead: false, deathLevel: null
   };
   resetBlockBonuses(u);
@@ -111,7 +111,7 @@ function makeEnemy(type, name, x, y, isKing = false, instructor = null) {
   while (units.some(unit => unit.id === 'e' + serial)) serial++;
   const unit = {
     id: 'e' + serial, team: 'red', type, name, x, y, level: eLevel, exp: 0, hp: 0, maxHp: Math.ceil(stat(type).hp * scale),
-    weapon: null, equipment: null, bag: [], dead: false, isKing, instructor, kills: 0, damageDealt: 0, healingDone: 0
+    weapon: null, equipment: null, horse: type === 'knight' ? standardHorse() : null, bag: [], dead: false, isKing, instructor, kills: 0, damageDealt: 0, healingDone: 0
   };
   resetBlockBonuses(unit);
   unit.hp = unit.maxHp;

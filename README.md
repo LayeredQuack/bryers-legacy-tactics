@@ -39,6 +39,24 @@ If a King stands too long, the RANS minions arrive from the east.
 
 Before a block, you can accept an **omen**: a danger with a better reward. After a block come the battle report, a **Fate Card**, and an item for one of your units. You can reroll cards for gold, or skip the card and take gold. Three cards from one family complete its set bonus. Cursed cards pair a large advantage with a large cost.
 
+### Horses
+
+Everyone in your company starts on foot, Knights included. A tavern stable sells up to two horses per block, and any class can ride.
+
+- A horse has its own slot, apart from the weapon, relic, and bag.
+- It stays with its rider for the whole run and dies with them.
+- Trade it to an adjacent ally at any time. If both units ride, they swap.
+- Better breeds appear as the run goes on. Enemy Knights are always mounted.
+
+### Taverns and shops
+
+- **Tavern:** choose one of three recruits, buy a horse, buy a round for the company (20% HP and +2 damage in the next fight), or play dice.
+- **Shop:** one item a day is 40% off. Pay to replace the rare finds, or have the smith improve the weapon in hand, up to +3.
+
+### Names
+
+Click the pencil beside a unit's name to rename it, in battle or in the briefing. The portrait does not change.
+
 ### Combat
 
 - Sword beats axe, axe beats lance, lance beats sword.
@@ -62,7 +80,7 @@ Settings has battle scene length (Full, Quick, Map only), walking speed, the gri
 
 ### Saves
 
-**Save As…** writes the run to a file during your phase, and **Load Save File…** opens it. A save includes its own configuration. Saves from version 6 load and receive the current rules.
+**Save As…** writes the run to a file during your phase, and **Load Save File…** opens it. A save includes its own configuration. Saves from version 6 load and receive the current rules. Knights in saves from before 1.1.0 keep a Courser.
 
 ## Source layout
 
@@ -79,7 +97,7 @@ Settings has battle scene length (Full, Quick, Map only), walking speed, the gri
 | `12`–`18`, `20`, `21` | Panels, input, briefing and victory screens, dialogue |
 | `23` | Fate Cards, sets, and omens |
 | `25` | Battle scene |
-| `19`, `28` | Developer Tools and the Playtest Lab |
+| `19`, `28`, `29` | Developer Tools, the Playtest Lab, and the Auto Play tactician |
 
 ## Tuning the game
 
@@ -94,8 +112,8 @@ Everything here is in `src/data/bltConfigs.json`. Rebuild after a change.
 | `game.eliteEnemies` | When elites start, how common they are, and their affixes |
 | `game.reinforcements` | RANS turn, pod size, and lines. A block can set its own `reinforcementTurn`. |
 | `game.blockSystem.blocks` | Block order, terrain, text, and bonus gold |
-| `game.economy` | Starting gold, prices, and party size |
-| `units`, `roster`, `specialItems` | Class stats, names, items |
+| `game.economy` | Starting gold, party size, and the prices and limits of every shop and tavern service |
+| `units`, `roster`, `specialItems` | Class stats, names, items. A horse is an item with `itemType` `horse` and a `coat`: `bay`, `cream`, `slate`, `dapple`, or `nightmare`. |
 | `fateCards`, `omens` | See below |
 
 Rule and bonus text in `blocks` is display text. The thresholds behind it are constants at the top of `24-block-rules.js`.
@@ -110,7 +128,7 @@ Rule and bonus text in `blocks` is display text. The thresholds behind it are co
   "effects": [{ "who": "warrior", "hp": 4, "crit": 0.1 }] }
 ```
 
-- `who` is a class, `all`, or `run` for effects on the whole run.
+- `who` is a class, `all`, `mounted` for anyone on a horse, or `run` for effects on the whole run.
 - `rarity` is `common`, `rare`, `epic`, or `cursed`. `max` is how many copies a run can hold.
 - `onPick` gives `gold` or `levels` once.
 - Stats: `hp`, `hpPercent`, `damage`, `damagePercent`, `damageTaken`, `defense`, `crit`, `critDamage`, `speed`, `move`, `range`, `exp`
@@ -128,7 +146,7 @@ Rule and bonus text in `blocks` is display text. The thresholds behind it are co
 
 **Settings → Developer Tools** can start any block in any round, turn on Auto Play, and run the **Playtest Lab**. The lab plays whole runs without animation, then reports where runs end and how each card and omen did. Your current game is kept.
 
-Use it to compare two versions of a change. Auto Play is a steady but simple player, so a good human player should get further. It cannot tell you whether something is fun.
+Use it to compare two versions of a change. Auto Play compares every attack, heal, visit, and move by the damage it expects to deal and take, and picks gear and cards by how much they strengthen the party. It does not plan beyond the next enemy phase. It cannot tell you whether something is fun.
 
 Set `game.enableDeveloperTools` to `false` to hide the tools.
 
@@ -143,7 +161,7 @@ python3 scripts/art/build_art.py   # needs numpy and Pillow
 
 | Script | Draws |
 | --- | --- |
-| `fighters.py`, `weapons.py` | Battle scene characters and weapons |
+| `fighters.py`, `weapons.py` | Battle scene characters on foot and mounted, horses, and weapons |
 | `map_units.py`, `tiles.py` | Map units, terrain, buildings, and battle backgrounds |
 | `portraits.py` | Faces and Kings |
 | `icons.py`, `ui.py` | Item, card, and omen icons, and window frames |

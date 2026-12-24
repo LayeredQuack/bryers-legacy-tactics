@@ -40,9 +40,16 @@ function biomeArt() {
   return THEME_ART[themeKey()] || 'field';
 }
 
+// Kings ride white. Enemy horses are always bay, and so are custom breeds without a known coat.
+function horseCoat(u) {
+  const coat = u.palette === 'king' || u.isKing ? 'royal' : u.horse?.coat, palette = u.palette || unitPalette(u);
+  return BLT.art.horses[coat]?.teams.includes(palette) ? coat : 'bay';
+}
+
 // Row of the map sheet for this unit's class and colors.
 function unitSheetRow(u) {
-  return BLT.art.units.rows[classArt(u.type) + ':' + unitPalette(u)] ?? 0;
+  const { rows } = BLT.art.units, foot = classArt(u.type) + ':' + unitPalette(u);
+  return (isMounted(u) ? rows[foot + ':' + horseCoat(u)] : null) ?? rows[foot] ?? 0;
 }
 
 // Stable small number from a name, so the same unit keeps the same face.
@@ -59,8 +66,9 @@ function portraitIndex(u) {
     const chosen = u.instructor?.portrait ?? cfg.roster.instructors?.[listed]?.portrait ?? (listed >= 0 ? listed : nameHash(u.name));
     return Math.abs(Math.trunc(Number(chosen) || 0)) % set;
   }
-  const chosen = cfg.roster.portraits?.[u.name];
-  return Math.abs(Number.isInteger(chosen) ? chosen : nameHash(u.name.replace(/^Capt\. /, ''))) % BLT.art.portraits.faces;
+  // A renamed unit keeps the face it was given.
+  const name = u.portraitName || u.name, chosen = cfg.roster.portraits?.[name];
+  return Math.abs(Number.isInteger(chosen) ? chosen : nameHash(name.replace(/^Capt\. /, ''))) % BLT.art.portraits.faces;
 }
 
 // Source rectangle of a portrait: sheet name and pixel position. Kings have rest, blink, and talk frames.

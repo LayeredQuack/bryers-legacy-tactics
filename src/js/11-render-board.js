@@ -342,7 +342,7 @@ function drawUnit(u, now) {
   const { x, y, walking } = unitDisplay(u, now), px = Math.round(x * S), py = Math.round(y * S);
   ctx.fillStyle = 'rgba(14,20,36,.32)';
   ctx.beginPath();
-  ctx.ellipse(px + S / 2, py + S - 3, u.type === 'knight' ? 13 : 9, 3, 0, 0, Math.PI * 2);
+  ctx.ellipse(px + S / 2, py + S - 3, isMounted(u) ? 13 : 9, 3, 0, 0, Math.PI * 2);
   ctx.fill();
   if (isIllusion(u)) ctx.globalAlpha = .62;
   drawUnitSprite(u, x, y, unitPose(u, now, walking));

@@ -6,7 +6,7 @@ from PIL import Image
 
 import weapons
 from pixel import Canvas, ramp, save_indexed
-from palettes import HORSE, INK, LEATHER, MANE, STEEL, TEAMS, WHITE, WOOD
+from palettes import COATS, HORSE, INK, LEATHER, MANE, STEEL, TEAMS, WHITE, WOOD
 from weapons import BONE, DARK, GOLD, METAL
 
 RED = ramp('#30060e', '#84142a', '#cc2c3c', '#f4645c', '#ffb8a0')
@@ -356,13 +356,20 @@ def wrath_brew(c):
     bolt(16, 20, RED, .7)(c)
 
 
-def fam_cavalry(c):
-    coat = HORSE
-    c.poly([(8, 30), (7, 18), (12, 8), (15, 3), (18, 7), (26, 16), (28, 21), (24, 24), (18, 20), (20, 30)], coat, spread=17)
-    c.poly([(12, 8), (14, 4), (13, 12), (9, 20), (8, 30), (3, 30), (4, 16)], MANE, spread=14)
-    c.dot(18, 12, INK, 2, 2)
-    c.path([(17, 9), (22, 22)], GOLD[3], 1.6)
-    c.path([(21, 21), (10, 24)], GOLD[2], 1.4)
+def horse_head(name):
+    return lambda c: fam_cavalry(c, *COATS[name])
+
+
+def fam_cavalry(c, coat=HORSE, mane=MANE):
+    c.poly([(17, 9), (19, 2), (21, 9)], coat, spread=6, bias=-.3)
+    c.poly([(4, 31), (5, 21), (9, 12), (15, 7), (20, 8), (24, 13), (29, 19), (29, 23), (25, 25), (20, 22), (17, 22), (18, 31)], coat, spread=18)
+    c.poly([(13, 9), (14, 1.6), (18, 8)], coat, spread=6)
+    c.poly([(15, 6), (10, 7), (9, 10), (5, 11), (5.6, 14.6), (2, 17), (3, 20.6), (.6, 24), (1.6, 31), (6, 31), (7.6, 22), (11, 15), (15, 10), (18, 11.6), (18, 8)], mane, spread=14)
+    c.dot(18, 13, INK, 2, 2)
+    c.dot(18, 13, (255, 255, 255))
+    c.dot(27, 20, coat[0], 1, 2)
+    c.path([(15, 12), (17, 17), (24, 16)], GOLD[3], 1.2)
+    c.path([(17, 17), (15, 21)], GOLD[2], 1.2)
 
 
 def fam_precision(c):
@@ -519,6 +526,7 @@ ICONS = {
     'duelists-spurs': spurs, 'hourglass-of-haste': haste, 'snipers-monocle': monocle(RED, LEATHER), 'executioners-hood': hood,
     'banner-of-valor': banner, 'merchants-purse': purse, 'scholars-lens': monocle(BLUE, GOLD),
     'duck-bomb': duck, 'veterans-manual': manual, 'wrath-brew': wrath_brew,
+    'courser': horse_head('bay'), 'palfrey': horse_head('cream'), 'destrier': horse_head('slate'), 'river-cob': horse_head('dapple'), 'nightmare': horse_head('nightmare'),
     # Interface emblems.
     'family-cavalry': fam_cavalry, 'family-precision': fam_precision, 'family-vanguard': fam_vanguard, 'family-bulwark': fam_bulwark,
     'family-grace': fam_grace, 'family-blood': fam_blood, 'family-fortune': fam_fortune,

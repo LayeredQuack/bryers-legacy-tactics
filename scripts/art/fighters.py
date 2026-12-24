@@ -11,7 +11,7 @@ from multiprocessing import Pool
 from PIL import Image
 
 from pixel import Canvas, bend, mix, save_indexed
-from palettes import BOOT, HAIR, HORSE, INK, LEATHER, MANE, SKIN, STEEL, TEAMS, WHITE, WOOD
+from palettes import BOOT, COATS, COAT_TEAMS, HAIR, INK, LEATHER, SKIN, STEEL, TEAMS, WHITE, WOOD
 
 CELL_W, CELL_H, GROUND = 128, 112, 104
 CLASSES = ('warrior', 'archer', 'knight', 'healer', 'heavy-infantry')
@@ -91,6 +91,11 @@ class Figure:
         return (ox + self.up[0] * along + self.fw[0] * across, oy + self.up[1] * along + self.fw[1] * across)
 
     def leg(self, hip, foot, upper, boot, r=(5.4, 4.2, 3.4), length=(14.8, 15), boot_top=.38, bias=0.0):
+        if 'hoofs' in self.p:
+            # In the saddle only the near leg shows, bent into the stirrup.
+            if foot == self.p['ff']:
+                self.stirrup_leg(upper, boot, r[0] - .4)
+            return
         knee, end = bend(hip, (foot[0] - 1, foot[1] - 4), *length, side=-1)
         self.c.limb(hip, knee, r[0], r[1], upper, bias=bias)
         self.c.limb(knee, end, r[1], r[2], upper, bias=bias)
@@ -98,6 +103,13 @@ class Figure:
         self.c.limb(cuff, end, r[1] + .3, r[2] + .5, boot, bias=bias)
         x, y = end
         self.c.poly([(x - 4, y - 2.5), (x + 3, y - 3), (x + 8.5, y + 1.2), (x + 8.5, y + 4), (x - 4.4, y + 4)], boot, bias=bias)
+
+    def stirrup_leg(self, upper, boot, r=5):
+        x, y = self.p['hip']
+        knee, toe = (x + 12, y + 11), (x + 8, y + 25)
+        self.c.limb((x + 1, y + 2), knee, r, r - .8, upper)
+        self.c.limb(knee, toe, r - 1, r - 1.8, boot)
+        self.c.poly([(toe[0] - 3, toe[1] - 1), (toe[0] + 4, toe[1] - 1), (toe[0] + 9, toe[1] + 2.4), (toe[0] + 8, toe[1] + 4.6), (toe[0] - 3.4, toe[1] + 4)], boot)
 
     def arm(self, shoulder, hand, upper, fore, glove, r=(4.4, 3.6, 3), length=(12.5, 12.5), side=1, bias=0.0):
         elbow, end = bend(shoulder, hand, *length, side=side)
@@ -247,10 +259,13 @@ def draw_healer(team, p, king=False, hurt=False):
     c, t = f.c, f.t
     s, hip = p['sway'], p['hip']
     lift = p['lift']
-    f.cape(t['cape'] if king else t['cloth'], length=44, width=8)
+    mounted = 'hoofs' in p
+    f.cape(t['cape'] if king else t['cloth'], length=30 if mounted else 44, width=8)
+    if mounted:
+        f.stirrup_leg(WHITE, BOOT)
     sh_f, sh_b = f.at(19, 4.6), f.at(19, -5.6)
     off = f.arm(sh_b, p['off'], WHITE, WHITE, SKIN, r=(4, 4.6, 2.6), bias=-.3)
-    hem = GROUND - 1 - lift * .8
+    hem = hip[1] + 17 if mounted else GROUND - 1 - lift * .8
     # Floor-length robe with a colored front panel.
     robe = [f.at(5, -7), f.at(5, 7.4), (hip[0] + 11, hip[1] + 14), (hip[0] + 15 - s * .3, hem), (hip[0] - 15 - s * .9, hem), (hip[0] - 11, hip[1] + 14)]
     c.poly(robe, WHITE, spread=26)
@@ -331,13 +346,12 @@ def draw_heavy(team, p, king=False, hurt=False):
     return c, hand, p['off']
 
 
-def horse(c, t, hx, hy, legs, neck=0, tail=0, king=False, rear=0):
+def horse(c, t, hx, hy, legs, neck=0, tail=0, coat='bay', rear=0):
     """A right-facing warhorse. hx, hy is the withers; legs are four hoof positions."""
     def body(u, v):
         a = math.radians(-rear)
         return (hx + u * math.cos(a) - v * math.sin(a), hy + u * math.sin(a) + v * math.cos(a))
-    coat = HAIR['white'] if king else HORSE
-    mane = t['cape'] if king else MANE
+    coat, mane = COATS[coat]
     def leg(top, hoof, back, bias=0.0):
         knee, end = bend(top, (hoof[0], hoof[1] - 3), 12.2, 12.2, side=1 if back else -1)
         c.limb(top, knee, 5 if back else 4.2, 2.9, coat, bias=bias)
@@ -412,22 +426,15 @@ KNIGHT_HIT = mount(pose((42, 62), -26, (0, 0), (0, 0), (44, 46), -120, (54, 50),
 
 
 def draw_knight(team, p, king=False, hurt=False):
-    p = dict(p, **{k: (p[k][0], p[k][1] - 5) for k in ('hip', 'hand', 'off')})
     f = Figure(team, p, king)
     c, t = f.c, f.t
     hip = p['hip']
-    saddle = (hip[0] + 2, hip[1] + 12)
     if king:
         f.cape(t['cape'], length=34, width=6)
     sh_f, sh_b = f.at(18, 5.4), f.at(18, -6)
     off = f.arm(sh_b, p['off'], t['armor'], t['armor'], STEEL, r=(4.2, 3.8, 3.2), length=(11, 11), bias=-.25)
-    horse(c, t, saddle[0], saddle[1], p['hoofs'], p['neck'], p['tail'], king, p['rear'])
-    # Rider's near leg in the stirrup.
-    knee = (hip[0] + 12, hip[1] + 11)
-    toe = (hip[0] + 8, hip[1] + 25)
-    c.limb((hip[0] + 1, hip[1] + 2), knee, 5.4, 4.6, t['armor'])
-    c.limb(knee, toe, 4.4, 3.6, t['armor'])
-    c.poly([(toe[0] - 3, toe[1] - 1), (toe[0] + 4, toe[1] - 1), (toe[0] + 9, toe[1] + 2.4), (toe[0] + 8, toe[1] + 4.6), (toe[0] - 3.4, toe[1] + 4)], STEEL)
+    f.leg(f.at(0, -3.6), p['fb'], t['armor'], STEEL, r=(5.4, 4.4, 3.8), bias=-.25)
+    f.leg(f.at(0, 4), p['ff'], t['armor'], STEEL, r=(5.4, 4.4, 3.8))
     c.poly([f.at(5, -8), f.at(5, 8), (hip[0] + 12, hip[1] + 7), (hip[0] + 2, hip[1] + 9), (hip[0] - 10, hip[1] + 6)], t['cloth'], spread=13)
     c.poly([f.at(0, -8), f.at(5, -8.6), f.at(18, -9.8), f.at(23.6, -4), f.at(23.6, 4.6), f.at(18, 10), f.at(5, 8.8), f.at(0, 8.4)], t['armor'], spread=16)
     c.poly([f.at(22, -1), f.at(22, 4), f.at(9, 6), f.at(6, 1), f.at(10, -3)], t['cloth'], spread=10)
@@ -436,7 +443,7 @@ def draw_knight(team, p, king=False, hurt=False):
     x, y = h
     f.skull(h)
     if not king:
-        s = p['tail'] * .5 + p['sway']
+        s = p.get('tail', 0) * .5 + p['sway']
         c.poly([(x - 1, y - 9), (x - 5, y - 17), (x - 14 - s, y - 18), (x - 21 - s * 1.4, y - 9), (x - 19 - s * 1.6, y), (x - 13 - s, y - 8), (x - 6, y - 6)], t['cloth'], spread=14)
     # Open-faced helm.
     c.poly([(x + 8, y - 4), (x + 3, y - 3), (x + 0, y - 1), (x - 1, y + 8), (x - 6, y + 9), (x - 9.6, y + 3), (x - 9.6, y - 5), (x - 5, y - 11), (x + 2, y - 12), (x + 8, y - 8)], t['armor'], spread=13)
@@ -464,11 +471,7 @@ def lerp_mount(a, b, t):
 
 
 def frames_for(cls):
-    """Named frame list. 'main' is the class's own attack; 'alt' covers its other weapon family."""
-    if cls == 'knight':
-        a, b = KNIGHT_IDLE
-        half = lerp_mount(a, b, .5)
-        return dict(idle=[a, half, b, half], swing=KNIGHT_SWING, thrust=KNIGHT_THRUST, crit=KNIGHT_FLOURISH, hit=[KNIGHT_HIT])
+    """Named frame list. 'swing' and the others are chosen in the game by the weapon in hand."""
     out = dict(idle=idle_cycle(IDLE, IDLE2), swing=SWING, crit=FLOURISH, hit=[HIT])
     if cls == 'archer':
         rest = pose((50, 72), 3, (61, 103), (40, 103), (69, 66), 24, (56, 70))
@@ -491,31 +494,97 @@ def frames_for(cls):
     return out
 
 
+def in_saddle(p, hoofs=STAND, **horse_pose):
+    """Lift a standing upper body into the saddle, keeping hands and lean."""
+    dx, dy = 48 - p['hip'][0], 57 - p['hip'][1]
+    moved = {k: (p[k][0] + dx, p[k][1] + dy) for k in ('hip', 'hand', 'off')}
+    return mount(dict(p, lift=0, **moved), hoofs, **horse_pose)
+
+
+def mounted_frames(cls):
+    """The same frame names on horseback. Bows and staves keep the class's own arms; the rest charge."""
+    raised = lambda poses: [dict(p, **{k: (p[k][0], p[k][1] - 5) for k in ('hip', 'hand', 'off')}) for p in poses]
+    a, b = raised(KNIGHT_IDLE)
+    half = lerp_mount(a, b, .5)
+    out = dict(idle=[a, half, b, half], swing=raised(KNIGHT_SWING), thrust=raised(KNIGHT_THRUST), crit=raised(KNIGHT_FLOURISH), hit=raised([KNIGHT_HIT]))
+    if cls in ('archer', 'healer'):
+        foot = frames_for(cls)
+        rear, high = (KNIGHT_THRUST[1]['hoofs'], 12), KNIGHT_FLOURISH[1]['hoofs']
+        out['idle'] = [in_saddle(p, neck=n) for p, n in zip(foot['idle'], (0, 2.5, 5, 2.5))]
+        key = 'shoot' if cls == 'archer' else 'cast'
+        out[key] = [in_saddle(p, tail=t) for p, t in zip(foot[key], (0, 1, 2, 2, 4, 2))]
+        out['crit'] = [in_saddle(foot['crit'][0], GATHER, neck=8), in_saddle(foot['crit'][1], rear[0], rear=rear[1], neck=-6, tail=5),
+                       in_saddle(foot['crit'][2], rear[0], rear=rear[1] + 4, neck=-8, tail=7)]
+        del out['thrust']
+    return out
+
+
+def horse_key(p):
+    return json.dumps([p['hip'], p['hoofs'], p['rear'], p['neck'], p['tail']])
+
+
+def horse_poses():
+    """Every distinct horse pose, in a fixed order shared by riders and coats."""
+    found = {}
+    for cls in CLASSES:
+        for poses in mounted_frames(cls).values():
+            for p in poses:
+                found.setdefault(horse_key(p), p)
+    return found
+
+
+COLS = 9
+
+
+def pack(cells, rows_per_team, teams):
+    sheet = Image.new('RGBA', (COLS * CELL_W, rows_per_team * teams * CELL_H))
+    for (ti, k), image in cells.items():
+        sheet.paste(image, ((k % COLS) * CELL_W, (ti * rows_per_team + k // COLS) * CELL_H))
+    return sheet
+
+
 def build_class(job):
     """Render one class sheet: every palette is a block of rows with the same frame order."""
-    cls, out_dir = job
-    sets = frames_for(cls)
-    order = [(name, i, p) for name, poses in sets.items() for i, p in enumerate(poses)]
-    cols = 9
-    rows = math.ceil(len(order) / cols)
-    sheet = Image.new('RGBA', (cols * CELL_W, rows * len(TEAMS) * CELL_H))
-    anchors, index = [], {}
-    for k, (name, i, p) in enumerate(order):
-        index.setdefault(name, []).append(k)
-    for ti, team in enumerate(TEAMS):
-        for k, (name, i, p) in enumerate(order):
-            c, hand, off = DRAW[cls](team, p, team == 'king', name == 'hit')
-            sheet.paste(c.image(), ((k % cols) * CELL_W, (ti * rows + k // cols) * CELL_H))
+    cls, mounted, out_dir = job
+    sets = mounted_frames(cls) if mounted else frames_for(cls)
+    order = [(name, p) for name, poses in sets.items() for p in poses]
+    rows, name = math.ceil(len(order) / COLS), cls + ('-mounted' if mounted else '')
+    anchors, index, cells = [], {}, {}
+    for k, (key, p) in enumerate(order):
+        index.setdefault(key, []).append(k)
+        for ti, team in enumerate(TEAMS):
+            c, hand, off = DRAW[cls](team, p, team == 'king', key == 'hit')
+            cells[ti, k] = c.image()
             if ti == 0:
                 anchors.append([round(hand[0], 1), round(hand[1], 1), round(p['angle'], 1), round(off[0], 1), round(off[1], 1), round(p['draw'], 2)])
-    save_indexed(sheet, out_dir / f'{cls}.png')
-    return cls, dict(cols=cols, rows=rows, frames=index, anchors=anchors)
+    save_indexed(pack(cells, rows, len(TEAMS)), out_dir / f'{name}.png')
+    data = dict(cols=COLS, rows=rows, frames=index, anchors=anchors)
+    if mounted:
+        at = {key: i for i, key in enumerate(horse_poses())}
+        data['horse'] = [at[horse_key(p)] for _, p in order]
+    return name, data
+
+
+def build_horse(job):
+    """Render one coat, with the caparison in each side's colors."""
+    coat, out_dir = job
+    poses, cells = list(horse_poses().values()), {}
+    for ti, team in enumerate(COAT_TEAMS[coat]):
+        for k, p in enumerate(poses):
+            c = Canvas(CELL_W, CELL_H)
+            horse(c, TEAMS[team], p['hip'][0] + 2, p['hip'][1] + 12, p['hoofs'], p['neck'], p['tail'], coat, p['rear'])
+            cells[ti, k] = c.image()
+    rows = math.ceil(len(poses) / COLS)
+    save_indexed(pack(cells, rows, len(COAT_TEAMS[coat])), out_dir / f'horse-{coat}.png')
+    return coat, dict(cols=COLS, rows=rows, teams=COAT_TEAMS[coat])
 
 
 def build(out_dir):
-    """Write one sheet per class in parallel and return manifest data."""
+    """Write one sheet per class on foot, one per class in the saddle, and one per coat. Return manifest data."""
     with Pool() as pool:
-        return dict(pool.map(build_class, [(cls, out_dir) for cls in CLASSES]))
+        horses = pool.map_async(build_horse, [(coat, out_dir) for coat in COATS])
+        fighters = pool.map(build_class, [(cls, mounted, out_dir) for cls in CLASSES for mounted in (False, True)])
+        return dict(fighters), dict(horses.get())
 
 
 if __name__ == '__main__':
@@ -523,4 +592,4 @@ if __name__ == '__main__':
     from pathlib import Path
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    print(json.dumps({k: v['frames'] for k, v in build(out).items()}))
+    build(out)

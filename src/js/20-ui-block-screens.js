@@ -49,9 +49,9 @@ function showTitleScreen() {
     + '</nav></div><div class="window title-help" hidden><header class="window-head"><h2>How to Play</h2></header><div class="help-body">' + helpHtml() + triangleHtml() + '</div><footer class="window-foot">' + actionButton('title-help', 'Close', 'gold')
     + '</footer></div><p class="version">' + escapeHtml(document.getElementById('gameVersion').textContent) + '</p></div>');
   const canvas = storyHost.querySelector('canvas'), target = canvas.getContext('2d');
-  const cast = [['heavyInfantry', 'lance', 62, 226, 1, 'blue'], ['archer', 'bow', 104, 204, 1, 'blue'], ['healer', 'staff', 26, 206, 1, 'blue'], ['knight', 'lance', 148, 238, 1, 'blue'],
+  const riding = { id: 'courser', itemType: 'horse', coat: 'bay' }, cast = [['heavyInfantry', 'lance', 62, 226, 1, 'blue'], ['archer', 'bow', 104, 204, 1, 'blue'], ['healer', 'staff', 26, 206, 1, 'blue'], ['knight', 'lance', 148, 238, 1, 'blue'],
     ['warrior', 'axe', 424, 206, -1, 'red'], ['heavyInfantry', 'sword', 452, 228, -1, 'red'], ['warrior', 'sword', 372, 234, -1, 'king']]
-    .map(([type, weapon, x, ground, facing, palette], i) => ({ ...makeFighter({ type, palette, weapon: { id: 'steel-' + weapon, itemType: 'weapon', weaponType: weapon, tier: 'steel' }, hp: 1 }, facing, x), ground, phase: i * 1.7 }))
+    .map(([type, weapon, x, ground, facing, palette], i) => ({ ...makeFighter({ type, palette, horse: type === 'knight' ? riding : null, weapon: { id: 'steel-' + weapon, itemType: 'weapon', weaponType: weapon, tier: 'steel' }, hp: 1 }, facing, x), ground, phase: i * 1.7 }))
     .sort((a, b) => a.ground - b.ground);
   const loop = now => {
     if (!titleScreenOpen() || !canvas.isConnected) return;
@@ -66,6 +66,7 @@ function showTitleScreen() {
 
 function helpHtml() {
   return '<ol class="howto"><li><b>Move and fight.</b> Click a unit, then a blue tile. Pick a command from the menu. Click an enemy in the red area to walk up and attack in one step.</li>'
+    + '<li><b>Stop at taverns and shops.</b> Taverns sell horses. Any unit can ride one, trade it, and keep it for the whole run. It dies with its rider.</li>'
     + '<li><b>Read the forecast.</b> It shows damage, critical chance, and who strikes twice before you commit.</li>'
     + '<li><b>Mind the objective.</b> It stays at the top of the screen. Every block has its own rule and a bonus goal worth gold.</li>'
     + '<li><b>Losses are permanent.</b> A fallen unit and its gear are gone for the run.</li>'
@@ -169,7 +170,7 @@ const FEATURED_REWARDS = new Map([
 function rollVictoryRewards(count = 3) {
   const party = victoryRewardParty(), tier = weaponTierIndex(), hand = [];
   const owned = new Set(party.flatMap(unit => [unit.equipment, unit.weapon, ...(unit.bag || [])]).filter(item => item && !item.illusionCopy).map(item => item.id));
-  const wanted = item => typeof item?.id === 'string' && item.name && !item.isStartingWeapon && !item.victoryOnly && !isBloodlustRing(item) && !owned.has(item.id) && party.some(unit => !rewardBagIssue(unit, item));
+  const wanted = item => !isHorse(item) && typeof item?.id === 'string' && item.name && !item.isStartingWeapon && !item.victoryOnly && !isBloodlustRing(item) && !owned.has(item.id) && party.some(unit => !rewardBagIssue(unit, item));
   const pool = allItems().filter(wanted), rare = pool.filter(item => (isEquipment(item) || item.tier === 'special') && itemTierRank(item) <= tier);
   const weapons = pool.filter(item => isWeapon(item) && item.tier !== 'special' && itemTierRank(item) >= tier && itemTierRank(item) <= tier + 1);
   const supplies = pool.filter(item => itemType(item) === 'consumable' && itemTierRank(item) <= tier);
@@ -239,7 +240,7 @@ function victoryReport(result) {
     const s = u.blockStats, up = u.level - s.level;
     return '<tr class="' + (u.dead ? 'fallen' : '') + '"><th scope="row">' + unitSpriteHtml(u) + '<span><b>' + escapeHtml(u.name) + (u === mvp ? ' <i class="mvp">MVP</i>' : '') + '</b><small>' + escapeHtml(stat(u.type).label) + (u.isVip ? ' · VIP' : '') + '</small></span></th>'
       + '<td>' + u.level + (up > 0 ? ' <em class="up">+' + up + '</em>' : '') + '</td><td>' + (u.dead ? 'Fell to ' + escapeHtml(u.slainBy || 'the enemy') : u.hp + '/' + maxHitPoints(u)) + '</td><td>' + s.kills + '</td><td>' + s.damage + '</td><td>' + (s.healing || '—') + '</td><td>' + s.taken + '</td><td>+' + s.exp
-      + '</td><td class="gear-cell">' + (u.dead ? (u.lastGear || []) : [u.weapon, u.equipment].filter(Boolean)).map(item => '<span title="' + escapeHtml(item.name + ': ' + itemEffects(item)) + '">' + itemIcon(item) + '</span>').join('') + '</td></tr>';
+      + '</td><td class="gear-cell">' + (u.dead ? (u.lastGear || []) : [u.weapon, u.equipment, u.horse].filter(Boolean)).map(item => '<span title="' + escapeHtml(item.name + ': ' + itemEffects(item)) + '">' + itemIcon(item) + '</span>').join('') + '</td></tr>';
   };
   const quotes = (blockState.defeatedKings || []).map(king => '<blockquote class="king-quote">' + kingPortraitHtml(king.portrait) + '<div><p>“' + escapeHtml(king.message) + '”</p><cite>King ' + escapeHtml(king.name) + '</cite></div></blockquote>').join('');
   const loot = result.illusionLoot, notes = [result.rescuedName && '<b>' + escapeHtml(result.rescuedName) + '</b> joins your company.', loot?.recovered.length && 'Recovered from the illusion: ' + escapeHtml(loot.recovered.join(', ')) + '.', loot?.lost.length && 'Lost with the illusion: ' + escapeHtml(loot.lost.join(', ')) + '.'].filter(Boolean);
@@ -269,7 +270,7 @@ function victoryItems(result) {
   const member = u => {
     const issue = item ? rewardBagIssue(u, item) : '', preview = item && !issue ? gearPreview(u, item) : '';
     return '<button type="button" class="recipient' + (preview ? ' fits' : '') + '" data-action="victory-recipient" data-unit="' + escapeHtml(u.id) + '" aria-pressed="' + (u === recipient) + '"' + (!item || issue ? ' disabled' : '') + '>' + portraitHtml(u) + '<div><b>' + escapeHtml(u.name) + '</b><small>Lv ' + u.level + ' '
-      + escapeHtml(stat(u.type).label) + ' · HP ' + u.hp + '/' + maxHitPoints(u) + '</small><span class="equipped">' + itemIcon(u.weapon) + escapeHtml(u.weapon?.name || 'Unarmed') + '</span>' + (u.equipment ? '<span class="equipped">' + itemIcon(u.equipment) + escapeHtml(u.equipment.name) + '</span>' : '')
+      + escapeHtml(stat(u.type).label) + ' · HP ' + u.hp + '/' + maxHitPoints(u) + '</small><span class="equipped">' + itemIcon(u.weapon) + escapeHtml(u.weapon?.name || 'Unarmed') + '</span>' + (u.equipment ? '<span class="equipped">' + itemIcon(u.equipment) + escapeHtml(u.equipment.name) + '</span>' : '') + (u.horse ? '<span class="equipped">' + itemIcon(u.horse) + escapeHtml(u.horse.name) + '</span>' : '')
       + '<span class="bag-strip" aria-label="Bag">' + Array.from({ length: bagCapacity() }, (_, i) => '<i title="' + escapeHtml(u.bag?.[i]?.name || 'Empty slot') + '">' + (u.bag?.[i] ? itemIcon(u.bag[i]) : '') + '</i>').join('') + '</span>'
       + (item ? '<em>' + escapeHtml(issue || preview || 'Can carry, can’t equip') + '</em>' : '') + '</div></button>';
   };
@@ -364,10 +365,9 @@ function claimVictoryItem() {
 function autoVictoryStep() {
   const result = currentVictoryScreen();
   if (!result || result.resolved) return false;
-  if (result.step === 'cards') return result.cards.hand.length ? takeVictoryCard(pick(result.cards.hand)) : advanceVictory();
+  if (result.step === 'cards') return result.cards.hand.length ? takeVictoryCard(autoChooseCard(result.cards.hand)) : advanceVictory();
   if (result.step === 'items') {
-    const draft = result.items, options = draft.rewards.flatMap((item, index) => victoryRewardParty().filter(u => !rewardBagIssue(u, item)).map(u => ({ index, id: u.id, fits: gearPreview(u, item) ? 1 : 0 })));
-    const best = options.filter(option => option.fits), choice = pick(best.length ? best : options);
+    const draft = result.items, choice = autoChooseReward(draft.rewards);
     if (choice) {
       [draft.selected, draft.recipient] = [choice.index, choice.id];
       if (claimVictoryItem()) return true;
@@ -384,7 +384,7 @@ function showScoreScreen() {
   const figures = [['Score', score()], ['Blocks cleared', run.cleared], ['Enemies defeated', run.kills], ['Damage dealt', run.damage], ['Gold left', partyGold()]];
   const row = u => '<tr class="' + (u.dead ? 'fallen' : '') + '"><th scope="row">' + unitSpriteHtml(u) + '<span><b>' + escapeHtml(u.name) + (u === best ? ' <i class="mvp">MVP</i>' : '') + '</b><small>' + escapeHtml(stat(u.type).label) + '</small></span></th><td>' + u.level + '</td><td>' + (u.kills || 0) + '</td><td>'
     + (u.damageDealt || 0) + '</td><td>' + (u.healingDone || '—') + '</td><td>' + (u.dead ? '<b>' + escapeHtml(deathBlockLabel(u.deathLevel)) + '</b><small>' + escapeHtml(u.slainBy ? 'by ' + u.slainBy : '') + '</small>' : 'Survived') + '</td><td class="gear-cell">'
-    + (u.dead ? u.lastGear || [] : [u.weapon, u.equipment].filter(Boolean)).map(item => '<span title="' + escapeHtml(item.name + ': ' + itemEffects(item)) + '">' + itemIcon(item) + '</span>').join('') + '</td></tr>';
+    + (u.dead ? u.lastGear || [] : [u.weapon, u.equipment, u.horse].filter(Boolean)).map(item => '<span title="' + escapeHtml(item.name + ': ' + itemEffects(item)) + '">' + itemIcon(item) + '</span>').join('') + '</td></tr>';
   openStory('over', page('The Run Ends', 'Round ' + currentBlockCycle() + ' · ' + escapeHtml(currentBlock().name), '<p class="lead">' + cause + '</p><ul class="figures">' + figures.map(([label, value]) => '<li><b>' + value.toLocaleString('en-US') + '</b><span>' + label + '</span></li>').join('') + '</ul>'
     + '<section class="sheet report"><h2>Company record</h2><div class="table-wrap"><table><thead><tr><th>Unit</th><th>Level</th><th>Kills</th><th>Damage</th><th>Healed</th><th>Fate</th><th>Final gear</th></tr></thead><tbody>'
     + [...company].sort((a, b) => Number(a.dead) - Number(b.dead) || (b.kills || 0) - (a.kills || 0)).map(row).join('') + '</tbody></table></div></section>'

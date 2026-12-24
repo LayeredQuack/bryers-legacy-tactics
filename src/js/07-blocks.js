@@ -27,7 +27,7 @@ function isGauntletBlock() {
 function freshBlockState(baseId = 'structure') {
   return {
     baseId, waves: 0, turns: 0, ransDeployed: false, vipId: null, strongholdCaptured: false, kingWeakened: false, defeatedKings: [],
-    recruited: false, omen: null, bonusMet: false, banners: [], lit: [], storm: [], crates: 0, struck: 0, enraged: 0, relicStock: null
+    recruited: false, omen: null, bonusMet: false, banners: [], lit: [], storm: [], crates: 0, struck: 0, enraged: 0, relicStock: null, shopDeal: null, restocks: 0, tavern: null
   };
 }
 

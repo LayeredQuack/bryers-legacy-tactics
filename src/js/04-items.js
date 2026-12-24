@@ -38,7 +38,35 @@ function isEquipment(item) {
   return itemType(item) === 'equipment';
 }
 
-// Every stat an item can carry. Numbers add up across the two equipped slots; flags are on if either has them.
+// Horses have their own slot. They never go in a bag.
+function isHorse(item) {
+  return itemType(item) === 'horse';
+}
+
+function isMounted(u) {
+  return !!u?.horse;
+}
+
+function horseCatalog() {
+  const listed = allItems().filter(isHorse);
+  return listed.length ? listed : DEFAULT_CONFIG.specialItems.filter(isHorse);
+}
+
+// What enemy Knights ride, and what Knights from older saves keep.
+function standardHorse() {
+  const list = horseCatalog();
+  return clone(list.find(horse => horse.id === 'courser') || list[0]);
+}
+
+// Put a horse under a unit, or take it away with null. Returns the horse it replaces.
+function setHorse(u, horse) {
+  const old = u.horse || null, before = unitMaxHp(u);
+  u.horse = horse;
+  if (u.team === 'blue') u.hp = clamp(u.hp + Math.max(0, unitMaxHp(u) - before), 1, unitMaxHp(u));
+  return old;
+}
+
+// Every stat an item can carry. Numbers add up across the equipped slots; flags are on if any has them.
 const ITEM_NUMBER_STATS = ['moveDistanceBonus', 'attackMinRangeBonus', 'attackMaxRangeBonus', 'maxHpBonus', 'speedBonus',
   'healBonus', 'healRangeBonus', 'pushDistance', 'lifesteal', 'execute', 'auraDamage', 'vsKnight', 'goldPerKill',
   'expBonus', 'initiateStrikes', 'selfDamage', 'damageTaken'];
@@ -51,11 +79,21 @@ function scalingBonus(item) {
   return Number.isFinite(offset) ? Math.max(0, weaponTierIndex() + offset) : 0;
 }
 
+// Smith upgrades stay with the weapon.
+function forgeLevel(item) {
+  return Math.max(0, Math.trunc(Number(item?.forge) || 0));
+}
+
+// Combat asks for these thousands of times a turn, so keep the last answer per item. Treat results as read-only.
+const itemStatCache = new WeakMap(), gearStatCache = new WeakMap(), BARE_HANDS = Object.freeze({});
+
 // Normalize item bonuses and abilities, supporting both current stats and older damage fields.
 function itemStats(item) {
-  const s = item?.stats || {};
+  const held = item || BARE_HANDS, s = held.stats || BARE_HANDS;
   const growth = (isBloodlustRing(item) && !item.illusionCopy ? bloodlustKillCount(item) : 0)
-    + (weaponType(item) === 'staff' ? 0 : scalingBonus(item));
+    + (weaponType(item) === 'staff' ? 0 : scalingBonus(item) + forgeLevel(item)), power = growth || scalingBonus(item) + forgeLevel(item);
+  const known = itemStatCache.get(held);
+  if (known && known.source === s && known.power === power) return known.out;
   const out = {
     damageMinBonus: (Number(s.damageMinBonus ?? item?.minBonus ?? 0) || 0) + growth,
     damageMaxBonus: (Number(s.damageMaxBonus ?? item?.maxBonus ?? 0) || 0) + growth,
@@ -66,16 +104,25 @@ function itemStats(item) {
   };
   for (const key of ITEM_NUMBER_STATS) out[key] = Number(s[key]) || 0;
   for (const key of ITEM_FLAG_STATS) out[key] = s[key] === true;
-  if (weaponType(item) === 'staff') out.healBonus += scalingBonus(item);
+  if (weaponType(item) === 'staff') out.healBonus += scalingBonus(item) + forgeLevel(item) * 2;
+  itemStatCache.set(held, { source: s, power, out });
   return out;
 }
 
-// Combine equipped weapon and equipment bonuses: add numbers, OR abilities, and merge lists.
+// Combine the weapon, relic, and horse: add numbers, OR abilities, and merge lists.
 function unitItemStats(u) {
-  const out = itemStats(u?.weapon), worn = itemStats(u?.equipment);
-  for (const [key, value] of Object.entries(worn)) {
-    out[key] = typeof value === 'number' ? out[key] + value : typeof value === 'boolean' ? out[key] || value : [...out[key], ...value];
+  const weapon = u?.weapon || BARE_HANDS, parts = [itemStats(u?.weapon), u?.equipment ? itemStats(u.equipment) : null, u?.horse ? itemStats(u.horse) : null];
+  if (!parts[1] && !parts[2]) return parts[0];
+  const known = gearStatCache.get(weapon) || [], match = known.find(entry => entry.parts.every((part, i) => part === parts[i]));
+  if (match) return match.out;
+  const out = { ...parts[0] };
+  for (const part of parts.slice(1)) {
+    if (!part) continue;
+    for (const [key, value] of Object.entries(part)) {
+      out[key] = typeof value === 'number' ? out[key] + value : typeof value === 'boolean' ? out[key] || value : [...out[key], ...value];
+    }
   }
+  gearStatCache.set(weapon, [{ parts, out }, ...known.slice(0, 3)]);
   return out;
 }
 
@@ -193,7 +240,7 @@ function prepareSettlementLoot() {
 function weaponScore(w) {
   if (!w) return -1;
   const s = itemStats(w), rank = w.tier === 'special' ? weaponTierIndex() : itemTierRank(w);
-  return rank * 100 + (s.damageMinBonus + s.damageMaxBonus) * 4 + s.healBonus * 8 + s.moveDistanceBonus * 2 + s.attackMaxRangeBonus * 30
+  return (rank + forgeLevel(w)) * 100 + (s.damageMinBonus + s.damageMaxBonus) * 4 + s.healBonus * 8 + s.moveDistanceBonus * 2 + s.attackMaxRangeBonus * 30
     - s.attackMinRangeBonus * 15 + s.healRangeBonus * 12 + s.maxHpBonus / 2 + s.criticalChance * 60 + s.initiateStrikes * 60
     + s.speedBonus * 2 + s.vsKnight * 3 + s.pushDistance * 4 - s.selfDamage * 8;
 }
@@ -265,7 +312,7 @@ function itemEffectList(item) {
   add(s.initiateStrikes, 'Strikes twice when attacking');
   add(s.lifesteal, percent(s.lifesteal) + ' lifesteal');
   add(s.execute, '+' + s.execute + ' vs. weakened foes');
-  add(s.vsKnight, '+' + s.vsKnight + ' vs. Knights');
+  add(s.vsKnight, '+' + s.vsKnight + ' vs. mounted foes');
   add(s.auraDamage, 'Adjacent allies +' + s.auraDamage + ' damage');
   add(s.goldPerKill, '+' + s.goldPerKill + ' gold per defeat');
   add(s.expBonus, '+' + percent(s.expBonus) + ' EXP');
@@ -299,6 +346,7 @@ function itemEffects(item) {
 
 function itemKindLabel(item) {
   if (isBloodlustRing(item)) return 'Unique Relic';
+  if (isHorse(item)) return 'Horse';
   if (!isWeapon(item)) return isEquipment(item) ? 'Relic' : 'Consumable';
   return (item.tier === 'special' ? 'Special ' : '') + weaponTypeLabel(item);
 }

@@ -26,13 +26,13 @@ function chooseTradeFriend(id) {
 function tradeSide(u, direction, receiver) {
   const row = (key, item, label) => {
     const issue = item ? tradeIssue(item, receiver) : '';
-    const fits = item && (itemType(item) === 'consumable' || weaponCanEquip(receiver, item) || equipmentCanEquip(receiver, item));
+    const fits = item && (itemType(item) === 'consumable' || isHorse(item) || weaponCanEquip(receiver, item) || equipmentCanEquip(receiver, item));
     return '<li><button type="button" class="gear" data-action="trade-' + direction + '" data-key="' + key + '"' + (!item || issue ? ' disabled' : '') + ' title="' + escapeHtml(issue || itemEffects(item)) + '">' + itemIcon(item)
       + '<div><small>' + label + '</small><b>' + escapeHtml(item?.name || 'Empty') + '</b>' + (item ? '<span>' + escapeHtml(itemEffects(item)) + '</span>' : '') + '</div>'
       + (item && !issue ? '<em>' + (direction === 'give' ? 'Give ▶' : '◀ Take') + (fits ? '' : '<small>can’t equip</small>') + '</em>' : '') + '</button></li>';
   };
   return '<section class="trade-side"><header>' + portraitHtml(u) + '<div><h3>' + escapeHtml(u.name) + '</h3><p>Lv ' + u.level + ' ' + escapeHtml(stat(u.type).label) + '</p><small>Bag ' + (u.bag || []).length + '/' + bagCapacity() + '</small></div></header><ul>'
-    + row('slot:weapon', u.weapon, 'Equipped weapon') + row('slot:equipment', u.equipment, 'Equipped relic') + (u.bag || []).map((item, i) => row('bag:' + i, item, itemKindLabel(item))).join('') + '</ul></section>';
+    + row('slot:weapon', u.weapon, 'Equipped weapon') + row('slot:equipment', u.equipment, 'Equipped relic') + (u.horse || receiver.horse ? row('slot:horse', u.horse, 'Horse') : '') + (u.bag || []).map((item, i) => row('bag:' + i, item, itemKindLabel(item))).join('') + '</ul></section>';
 }
 
 function renderTradePanel() {

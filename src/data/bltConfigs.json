@@ -14,7 +14,7 @@
       "perLevel": 40,
       "description": "EXP needed for the next level = base + perLevel x current level."
     },
-    "configVersion": 23,
+    "configVersion": 24,
     "weaponTriangle": {
       "enabled": true,
       "damageBonus": 2,
@@ -41,12 +41,12 @@
       "baseEnemyCount": 7,
       "extraEnemiesPerTier": 3,
       "maxEnemyCount": 18,
-      "hpScalePerTier": 0.3,
-      "hpScalePerBlock": 0.03,
-      "damageBonusPerTier": 1,
-      "troopHpScale": 0.72,
+      "hpScalePerTier": 0.9,
+      "hpScalePerBlock": 0.04,
+      "damageBonusPerTier": 4,
+      "troopHpScale": 0.8,
       "troopWeaponLag": 1,
-      "description": "Round = tier. Each round adds enemies, HP and damage; each block inside a round adds a little HP. troopHpScale softens everyone except Kings; troopWeaponLag keeps regular troops one weapon tier behind during round 1."
+      "description": "Round = tier. Each round adds enemies, HP and damage; each block inside a round adds a little HP. The jump between rounds is steep because the party grows quickly. troopHpScale softens everyone except Kings; troopWeaponLag keeps regular troops one weapon tier behind during round 1."
     },
     "enemyHealers": {
       "minPerLevel": 0,
@@ -313,9 +313,17 @@
       "sellFraction": 0.5,
       "tavernRecruitCost": 500,
       "maxPartySize": 16,
-      "description": "Gold is shared by the entire party. Shops sell current-tier weapons and potions; bag items sell for 50% of sale value. Taverns recruit one random unit per block for 500 gold, up to 16 controlled units.",
-      "relicStock": 2,
-      "relicMarkup": 1.25
+      "description": "Gold is shared by the party. tavernRecruitCost is for a Sellsword; a Greenhorn costs 60% of it and a Veteran 160%. Horses are specialItems with itemType horse.",
+      "relicStock": 3,
+      "relicMarkup": 1.25,
+      "dealDiscount": 0.4,
+      "restockCost": 50,
+      "forgeCost": 100,
+      "forgeLimit": 3,
+      "stableStock": 2,
+      "drinksCost": 100,
+      "diceBet": 100,
+      "diceRolls": 3
     },
     "betweenBlockHeal": 0.75,
     "combat": {
@@ -422,14 +430,14 @@
     },
     "knight": {
       "label": "Knight",
-      "icon": "🐎",
+      "icon": "🛡️",
       "minDamage": 2,
       "maxDamage": 5,
       "hp": 18,
-      "moveDistance": 9,
+      "moveDistance": 6,
       "attackMinRange": 1,
       "attackMaxRange": 1,
-      "speed": 15
+      "speed": 13
     },
     "healer": {
       "label": "Healer",
@@ -3095,7 +3103,7 @@
         "tierOffset": 0,
         "vsKnight": 6
       },
-      "description": "+6 damage against Knights. Its damage grows with the campaign.",
+      "description": "+6 damage against mounted foes. Its damage grows with the campaign.",
       "saleValue": 350,
       "saleValues": {
         "buy": 350,
@@ -3225,6 +3233,103 @@
         "buy": 120,
         "sell": 60
       }
+    },
+    {
+      "id": "palfrey",
+      "name": "Palfrey",
+      "itemType": "horse",
+      "coat": "cream",
+      "tier": "horse",
+      "tierRank": 0,
+      "icon": "🐎",
+      "stats": {
+        "moveDistanceBonus": 2
+      },
+      "description": "Gentle and cheap.",
+      "saleValue": 250,
+      "saleValues": {
+        "buy": 250,
+        "sell": 125
+      }
+    },
+    {
+      "id": "courser",
+      "name": "Courser",
+      "itemType": "horse",
+      "coat": "bay",
+      "tier": "horse",
+      "tierRank": 0,
+      "icon": "🐎",
+      "stats": {
+        "moveDistanceBonus": 3,
+        "speedBonus": 2
+      },
+      "description": "Fast and steady.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "river-cob",
+      "name": "River Cob",
+      "itemType": "horse",
+      "coat": "dapple",
+      "tier": "horse",
+      "tierRank": 1,
+      "icon": "🐎",
+      "stats": {
+        "moveDistanceBonus": 2,
+        "crossWater": true
+      },
+      "description": "Swims with a rider in full armor.",
+      "saleValue": 400,
+      "saleValues": {
+        "buy": 400,
+        "sell": 200
+      }
+    },
+    {
+      "id": "destrier",
+      "name": "Destrier",
+      "itemType": "horse",
+      "coat": "slate",
+      "tier": "horse",
+      "tierRank": 2,
+      "icon": "🐎",
+      "stats": {
+        "moveDistanceBonus": 2,
+        "maxHpBonus": 8,
+        "defenseBonus": 1
+      },
+      "description": "Bred for the front line.",
+      "saleValue": 500,
+      "saleValues": {
+        "buy": 500,
+        "sell": 250
+      }
+    },
+    {
+      "id": "nightmare",
+      "name": "Nightmare",
+      "itemType": "horse",
+      "coat": "nightmare",
+      "tier": "horse",
+      "tierRank": 2,
+      "icon": "🐎",
+      "stats": {
+        "moveDistanceBonus": 4,
+        "damageMinBonus": 2,
+        "damageMaxBonus": 2,
+        "damageTaken": 2
+      },
+      "description": "It bites. So does everyone else.",
+      "saleValue": 550,
+      "saleValues": {
+        "buy": 550,
+        "sell": 275
+      }
     }
   ],
   "fateCards": {
@@ -3261,7 +3366,7 @@
       {
         "id": "cavalry",
         "name": "Cavalry",
-        "text": "Knights",
+        "text": "Knights and riders",
         "set": {
           "name": "Canto",
           "text": "Knights may move again after attacking.",
@@ -3430,10 +3535,10 @@
         "name": "Warhorse Oats",
         "rarity": "common",
         "max": 2,
-        "text": "Knights gain +1 Move and +3 Speed.",
+        "text": "Mounted units gain +1 Move and +3 Speed.",
         "effects": [
           {
-            "who": "knight",
+            "who": "mounted",
             "move": 1,
             "speed": 3
           }
@@ -3459,10 +3564,10 @@
         "name": "Barded Plate",
         "rarity": "common",
         "max": 2,
-        "text": "Knights gain +6 HP and take 1 less damage.",
+        "text": "Mounted units gain +6 HP and take 1 less damage.",
         "effects": [
           {
-            "who": "knight",
+            "who": "mounted",
             "hp": 6,
             "defense": 1
           }

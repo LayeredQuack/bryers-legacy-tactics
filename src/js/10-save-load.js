@@ -1,7 +1,7 @@
 /* Campaign checkpoints: write portable JSON files and recover legacy browser saves. */
 
 const SAVE_GAME_STORAGE_KEY = 'azureTacticsCampaignSaveV1';
-const SAVE_GAME_VERSION = 7;
+const SAVE_GAME_VERSION = 8;
 const SAVE_FILE_MAX_BYTES = 5 * 1024 * 1024;
 let saveFileBusy = false;
 
@@ -11,6 +11,7 @@ function safeSavedUnit(unit, config = cfg) {
   const copy = clone(unit);
   copy.bag = Array.isArray(copy.bag) ? copy.bag : [];
   copy.equipment = copy.equipment || null;
+  copy.horse = copy.horse || null;
   copy.hasMoved = !!copy.hasMoved;
   copy.hasPerformedAction = !!copy.hasPerformedAction || !!copy.acted;
   copy.hasPerformedBonusAction = copy.hasPerformedBonusAction === true;
@@ -193,7 +194,7 @@ function prepareCampaignSave(text) {
   const config = save.cfg;
   checkSavedConfig(config);
   // Older saves keep their custom catalog and gain the items and rules added since.
-  if (save.version < 7) upgradeConfig(config, true);
+  upgradeConfig(config, save.version < 7);
   const startingLevel = Number(config.game.startingLevel ?? 1);
   requireSaveData(Number.isSafeInteger(startingLevel) && startingLevel > 0, 'The save has an invalid starting block.');
   // An explicit checkpoint can be earlier than the configured starting block (developer test).
@@ -219,9 +220,12 @@ function prepareCampaignSave(text) {
       && (unit.dead || (Number.isInteger(unit.x) && Number.isInteger(unit.y) && unit.x >= 0 && unit.y >= 0
         && unit.x < savedWidth && unit.y < savedHeight))
       && (unit.bag == null || (Array.isArray(unit.bag) && unit.bag.every(isSaveItem)))
-      && (unit.weapon == null || isSaveItem(unit.weapon)) && (unit.equipment == null || isSaveItem(unit.equipment)),
+      && (unit.weapon == null || isSaveItem(unit.weapon)) && (unit.equipment == null || isSaveItem(unit.equipment))
+      && (unit.horse == null || isSaveItem(unit.horse) && isHorse(unit.horse)) && (unit.portraitName == null || typeof unit.portraitName === 'string'),
       'A saved unit or its inventory is invalid.');
     const restored = safeSavedUnit(unit, config);
+    // Knights were always mounted before horses had their own slot, so they keep one.
+    if (restored && save.version < 8 && unit.type === 'knight' && !restored.dead) restored.horse = standardHorse();
     requireSaveData(restored, 'A saved unit references a class not included in the save.');
     return restored;
   });
@@ -257,6 +261,7 @@ function prepareCampaignSave(text) {
   const block = { ...freshBlockState(currentId), ...save.blockState };
   for (const key of ['defeatedKings', 'banners', 'lit', 'storm']) if (!Array.isArray(block[key])) block[key] = [];
   block.storm = block.storm.filter(mark => Array.isArray(mark) && mark.length === 2 && mark.every(Number.isInteger));
+  if (!isSaveRecord(block.tavern) || ![block.tavern.recruits, block.tavern.horses].every(Array.isArray)) block.tavern = null;
   block.recruited = !!block.recruited;
   block.ransDeployed = block.ransDeployed === true;
   requireSaveData([totals.kills, totals.damage, totals.cleared, totals.gold, block.waves, block.turns]

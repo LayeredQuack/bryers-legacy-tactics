@@ -34,4 +34,5 @@ js/25-battle-scene.js
 js/26-unit-motion.js
 js/27-art.js
 js/28-playtest-lab.js
+js/29-auto-play.js
 js/game.js

@@ -124,7 +124,7 @@ function cutsceneTween(ms, step = () => {}) {
   });
 }
 
-const actorFrom = (u, extra = {}) => ({ ...makeFighter({ id: u.id, name: u.name, type: u.type, palette: unitPalette(u), weapon: u.weapon, hp: u.hp }, -1, 0), scale: 1, ground: 236, ...extra });
+const actorFrom = (u, extra = {}) => ({ ...makeFighter({ id: u.id, name: u.name, type: u.type, palette: unitPalette(u), weapon: u.weapon, horse: u.horse, hp: u.hp }, -1, 0), scale: 1, ground: 236, ...extra });
 
 // Full-screen scene: the King gives the order, the ranks march in, and the party answers.
 async function playRansCutscene(king, minions, podCount, settings) {

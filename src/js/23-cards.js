@@ -68,7 +68,7 @@ function cardMods(type) {
   if (cardModCache.key !== key || cardModCache.config !== cfg) cardModCache = { key, config: cfg, byType: new Map() };
   if (!cardModCache.byType.has(type)) {
     const mods = emptyMods();
-    for (const effect of ownedEffects()) if (effect.who === 'all' || effect.who === type) addMods(mods, effect);
+    for (const effect of ownedEffects()) if (effect.who === type || type !== 'mounted' && effect.who === 'all') addMods(mods, effect);
     cardModCache.byType.set(type, mods);
   }
   return cardModCache.byType.get(type);
@@ -87,6 +87,7 @@ function currentOmen() {
 function unitMods(u) {
   const mods = emptyMods(), blue = u.team === 'blue', omen = currentOmen();
   if (blue) addMods(mods, cardMods(u.type));
+  if (blue && isMounted(u)) addMods(mods, cardMods('mounted'));
   if (omen) {
     addMods(mods, omen.everyone);
     addMods(mods, blue ? omen.party : omen.enemies);

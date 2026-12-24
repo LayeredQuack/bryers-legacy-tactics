@@ -27,6 +27,17 @@ WHITE = ramp('#3c4060', '#9aa2c4', '#d4daec', '#f4f6ff', '#ffffff')
 WOOD = ramp('#2a180c', '#6b4220', '#9a6632', '#c89050', '#e8bc80')
 HORSE = ramp('#22120c', '#65391f', '#96592f', '#c07f48', '#e0a86c')
 MANE = ramp('#140c0a', '#2e1c16', '#4c3024', '#6e4a36', '#8e684c')
+# Horse coats and manes by breed. 'royal' is the Kings' own.
+COATS = {
+    'bay': (HORSE, MANE),
+    'cream': (ramp('#3a2814', '#a07840', '#d8b070', '#f4d8a0', '#fff4d4'), ramp('#40301c', '#a89878', '#dcd0b4', '#f8f2e0', '#ffffff')),
+    'slate': (ramp('#14161e', '#3c4250', '#626a7c', '#8c96a8', '#c0c8d6'), ramp('#0a0a10', '#1c1e28', '#343846', '#505668', '#747c90')),
+    'dapple': (ramp('#262c30', '#6c7c80', '#a0b0b0', '#ccd8d6', '#f4faf8'), ramp('#0c2830', '#1e5866', '#348c98', '#60bcc0', '#a8e8e0')),
+    'nightmare': (ramp('#0a0610', '#221830', '#3a2a4c', '#584270', '#7e64a0'), ramp('#3a0808', '#a01c10', '#f05818', '#ffa030', '#ffe880')),
+    'royal': (ramp('#383c50', '#9ca4bc', '#cfd6e6', '#f0f4fc', '#ffffff'), TEAMS['king']['cape']),
+}
+# Enemy riders use bay horses only, so the other sheets need fewer rows.
+COAT_TEAMS = {'bay': ('blue', 'red', 'king', 'vip'), 'royal': ('king',), **{coat: ('blue', 'vip') for coat in ('cream', 'slate', 'dapple', 'nightmare')}}
 HAIR = {
     'brown': ramp('#1e100a', '#4a2a18', '#744426', '#9c6438', '#c48c54'),
     'blond': ramp('#3c2408', '#a06c20', '#d8a63c', '#f6d470', '#fff2b4'),

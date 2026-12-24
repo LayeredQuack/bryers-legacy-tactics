@@ -59,7 +59,8 @@ const BUTTON_ACTIONS = {
   'bag-use': data => useBagItem(Number(data.index)), 'bag-equip': data => equipBagItem(Number(data.index)),
   'info-toggle': data => toggleInfoPopover(data.panel), 'info-close': () => closeInfoPopover(), 'army-focus': data => focusArmyUnit(data.unit),
   'trade-friend': data => chooseTradeFriend(data.unit), 'trade-give': data => transferTrade('give', data.key), 'trade-take': data => transferTrade('take', data.key), 'trade-done': finishTrade,
-  'shop-buy': data => buyShopItem(data.item), 'shop-sell': data => sellShopItem(Number(data.index)), 'shop-close': closeShopPanel, 'tavern-recruit': recruitAtTavern,
+  'shop-buy': data => buyShopItem(data.item), 'shop-sell': data => sellShopItem(Number(data.index)), 'shop-close': closeShopPanel, 'tavern-recruit': data => recruitAtTavern(Number(data.index)), 'tavern-horse': data => buyHorse(data.item), 'tavern-drinks': buyRound, 'tavern-dice': playDice,
+  'shop-restock': restockShop, 'shop-forge': forgeWeapon, 'shop-equip': data => equipAtShop(Number(data.index)), 'unit-rename': (data, button) => startRename(data.unit, button),
   'title-new': startNewRun, 'title-open': showTitleScreen, 'title-help': toggleTitleHelp,
   'block-begin': beginBlock, 'briefing-unit': data => chooseBriefingUnit(data.unit), 'briefing-omen': data => chooseBriefingOmen(data.omen), 'briefing-equip': data => equipAtBriefing(Number(data.index)),
   'victory-next': advanceVictory, 'victory-card': data => selectVictoryCard(data.card), 'victory-take-card': () => takeVictoryCard(), 'victory-reroll': rerollVictoryCards, 'victory-skip-card': skipVictoryCard,
@@ -94,7 +95,7 @@ function onButton(event) {
   const button = event.target.closest?.('[data-action]');
   if (!button || button.disabled) return;
   const { action } = button.dataset, inMenu = button.closest('#settingsMenu');
-  BUTTON_ACTIONS[action]?.(button.dataset);
+  BUTTON_ACTIONS[action]?.(button.dataset, button);
   if (inMenu) closeSettings();
 }
 
